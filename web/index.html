@@ -26,11 +26,25 @@
     <div id="splash"><h1>一路向晚</h1><div class="dot"></div><p>山谷正在画出来</p></div>
     <noscript>需要开启 JavaScript 才能走进这片山谷。</noscript>
     <script>
-      window.addEventListener('error', function (e) {
-        var m = e.message || (e.target && (e.target.src || e.target.href)) || 'error';
-        var p = document.querySelector('#splash p');
-        if (p) p.textContent = '出错了：' + m + (e.filename ? ' @' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : '');
-      }, true);
+      // Before the game is loaded, say why it cannot be (ES5 on purpose: this must run where the game cannot).
+      (function () {
+        var say = function (t) {
+          var p = document.querySelector('#splash p');
+          if (p) p.textContent = t;
+        };
+        if (!('noModule' in document.createElement('script'))) {
+          say('这个浏览器太旧了，画不出这片山谷。请换用新版的 Chrome、Edge、Safari 或 Firefox。');
+          return;
+        }
+        if (location.protocol === 'file:') {
+          say('请通过本地服务器打开（npm run serve:web），或者使用桌面版。');
+          return;
+        }
+        window.addEventListener('error', function (e) {
+          var m = e.message || (e.target && (e.target.src || e.target.href)) || 'error';
+          say('出错了：' + m + (e.filename ? ' @' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : ''));
+        }, true);
+      })();
     </script>
     <script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js" } }</script>
     <script type="module" src="./main.js"></script>

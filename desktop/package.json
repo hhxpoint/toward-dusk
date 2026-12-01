@@ -1,0 +1,9 @@
+{
+  "name": "toward-dusk",
+  "productName": "一路向晚",
+  "version": "0.1.0",
+  "description": "一路向晚 · Toward Dusk — desktop client",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT"
+}
