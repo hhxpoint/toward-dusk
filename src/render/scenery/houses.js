@@ -13,10 +13,11 @@ import { C, FLOWERS, shadeBy } from './palette.js';
 const FOOT = -2.6; // walls go this far into the ground, so a house on a slope has no gap under it
 
 /** One wall from (x0,z0) to (x1,z1) (left to right seen from outside), foot to eaves; painted as limewash. */
-function wall(b, x0, z0, x1, z1, H, paint) {
+function wall(b, x0, z0, x1, z1, H, paint, stone = false) {
   const len = Math.hypot(x1 - x0, z1 - z0);
   const hl = len / 2;
-  b.paint(paint, K.WALL, Math.min(1, hl / 25.5));
+  if (stone) b.paint(paint, K.DRYSTONE, 1);
+  else b.paint(paint, K.WALL, Math.min(1, hl / 25.5));
   b.face(
     [
       [x0, FOOT, z0],
@@ -218,8 +219,8 @@ function gableRoof(b, L, S, H, R, oe, og, roof) {
 }
 
 /** The gable ends' triangles of wall, in the roof's frame (x = +-L). */
-function gableEnds(b, L, S, H, R, paint) {
-  b.paint(paint, K.GABLE, 0);
+function gableEnds(b, L, S, H, R, paint, stone = false) {
+  b.paint(paint, stone ? K.DRYSTONE : K.GABLE, stone ? 1 : 0);
   b.face([[L, H, S], [L, H, -S], [L, H + R, 0]], [[0, -S, H], [0, S, H], [1, 0, H + R]]);
   b.face([[-L, H, -S], [-L, H, S], [-L, H + R, 0]], [[0, -S, H], [0, S, H], [1, 0, H + R]]);
 }
@@ -304,10 +305,10 @@ export function house(b, h, detail = 1) {
   const R = (h.roof === 'front' ? W / 2 : D / 2) * (0.62 + r() * 0.2);
   b.ground(-1e4).seedOf(h.seed).still();
   b.place(h.x, h.y, h.z, h.yaw);
-  wall(b, -W / 2, D / 2, W / 2, D / 2, H, h.wall);
-  wall(b, W / 2, -D / 2, -W / 2, -D / 2, H, h.wall);
-  wall(b, W / 2, D / 2, W / 2, -D / 2, H, h.wall);
-  wall(b, -W / 2, -D / 2, -W / 2, D / 2, H, h.wall);
+  wall(b, -W / 2, D / 2, W / 2, D / 2, H, h.wall, h.stone);
+  wall(b, W / 2, -D / 2, -W / 2, -D / 2, H, h.wall, h.stone);
+  wall(b, W / 2, D / 2, W / 2, -D / 2, H, h.wall, h.stone);
+  wall(b, -W / 2, -D / 2, -W / 2, D / 2, H, h.wall, h.stone);
   const o = {
     storeys: h.storeys,
     trim: C.trim,
@@ -334,7 +335,7 @@ export function house(b, h, detail = 1) {
   const S = h.roof === 'front' ? W / 2 : D / 2;
   if (h.roof === 'hip') hipRoof(b, L, S, H, R, 0.45, h.roofC);
   else {
-    gableEnds(b, L, S, H, R, h.wall);
+    gableEnds(b, L, S, H, R, h.wall, h.stone);
     gableRoof(b, L, S, H, R, 0.45, 0.32, h.roofC);
     // a small window up in a gable (the one facing the road when the gable does)
     if (detail > 0.5 && R > 1.6) {
@@ -483,7 +484,7 @@ export function hut(b, h, detail = 1) {
     windowAt(b, W / 2 - 1.2, 1.5, 0.7, 0.8, { trim: [0.5, 0.38, 0.26], lit: true, seed: r(), detail });
   });
   // a stone chimney up the gable end
-  b.paint(C.stone, K.DRYSTONE, 0);
+  b.paint(C.stone, K.DRYSTONE, 1);
   b.box(W / 2 - 0.1, FOOT, -0.45, W / 2 + 0.6, H + R + 0.6, 0.45, 4);
   const top = b.world(W / 2 + 0.25, H + R + 0.8, 0, [0, 0, 0]);
   return { tops: [top] };

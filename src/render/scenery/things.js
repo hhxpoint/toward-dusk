@@ -276,10 +276,10 @@ export function windmill(b, x, y, z, yaw, seed, o = {}) {
 }
 
 /** A water wheel on its axle, turning with the brook (local: axle along x, centre at the origin). */
-export function waterWheel(b, R, wide, seed, spin) {
+export function waterWheel(b, R, wide, seed, spin, axleOut = 0.4) {
   b.motion(spin, 0, 0, seed * TAU, 0, 0, 0, 1, 0);
   b.paint(C.woodDark, K.TIMBER, 0);
-  b.log(-wide / 2 - 0.4, wide / 2 + 0.4, 0, 0, 0.14, 8, 3);
+  b.log(-wide / 2 - 0.4, wide / 2 + axleOut, 0, 0, 0.14, 8, 3);
   const n = 14;
   for (const sx of [-wide / 2, wide / 2]) {
     // rims and spokes
@@ -531,7 +531,7 @@ export function fruitBasket(b, x, y, z, yaw, seed, crate = false) {
     b.paint(C.straw, K.STRAW, 0);
     b.lathe([[0.18, 0], [0.26, 0.08], [0.3, 0.3], [0.28, 0.32]], 9);
   }
-  b.paint(fruit, K.FLOWER, 0);
+  b.paint(fruit, K.PLAIN, 0);
   for (let i = 0; i < 7; i++) {
     const a = r() * TAU;
     const d = Math.sqrt(r()) * 0.17;
@@ -832,6 +832,14 @@ export function greatTree(b, x, y, z, seed, o = {}) {
     b.paint(o.leaf || C.leaf, K.LEAF, 0);
     const ph = r() * 10;
     b.blob(cx, cy, cz, rr, rr * 0.78, rr, 2, (px, py, pz) => 1 + 0.1 * Math.sin(px * 3.1 + ph) * Math.sin(pz * 2.7 + py * 3.3));
+    // smaller clumps standing out of it break the silhouette into leafy lumps
+    for (let k = 0; k < 3; k++) {
+      const a = r() * TAU;
+      const up = 0.15 + r() * 0.7;
+      const ring = Math.sqrt(1 - up * up);
+      const sr = rr * (0.32 + r() * 0.18);
+      b.blob(cx + Math.cos(a) * ring * rr * 0.92, cy + up * rr * 0.72, cz + Math.sin(a) * ring * rr * 0.92, sr, sr * 0.8, sr, 1);
+    }
   }
   // the swing, on two ropes from the longest bough
   if (o.swing) {

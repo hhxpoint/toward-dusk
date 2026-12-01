@@ -204,7 +204,8 @@ void main() {
         float e = min(min(fxs, 1.0 - fxs) * sl, min(fy, 1.0 - fy) * rowH * 1.3);
         float joint = (1.0 - smoothstep(0.01, 0.035, e + (h2 - 0.5) * 0.012)) * fine;
         paint *= (0.72 + 0.5 * h2) * (1.0 - 0.6 * joint);
-        paint = mix(paint, vec3(0.2, 0.3, 0.1), smoothstep(0.86, 1.0, up) * smoothstep(0.45, 0.6, n1) * 0.7);
+        // moss along the top of a field wall (prm 1: a house built of it, where the top is the eaves)
+        paint = mix(paint, vec3(0.2, 0.3, 0.1), smoothstep(0.86, 1.0, up) * smoothstep(0.45, 0.6, n1) * 0.7 * step(prm, 0.5));
         n1 = mix(n1, h2, 0.5);
       }
       col = stoneLight(paint, N, n1, n2, open);
@@ -228,17 +229,18 @@ void main() {
       col = celPaint(paint, paint * vec3(0.55, 0.56, 0.72), N, open);
     } else if (kind > 13.5 && kind < 14.5) {
       // leaves: a crown of clumps, four paints picked by how a clump stands to the light (healing trees.js)
-      float tone = dot(N, uSunDir) * 0.5 + 0.5 + (n1 - 0.5) * 0.45 + (N.y - 0.2) * 0.15;
-      tone *= mix(0.55, 1.0, smoothstep(0.35, 0.75, open));
-      vec3 c0 = vec3(0.04, 0.13, 0.08);
-      vec3 c1 = vec3(0.1, 0.27, 0.085);
+      float tone = dot(N, uSunDir) * 0.42 + 0.6 + (n1 - 0.5) * 0.5 + (N.y - 0.2) * 0.18;
+      tone *= mix(0.6, 1.0, smoothstep(0.35, 0.75, open));
+      vec3 c0 = vec3(0.05, 0.15, 0.09);
+      vec3 c1 = vec3(0.11, 0.29, 0.09);
       vec3 c2 = vec3(0.2, 0.43, 0.11);
       vec3 c3 = vec3(0.4, 0.62, 0.16);
-      vec3 leaf = mix(c0, c1, smoothstep(0.28, 0.34, tone));
-      leaf = mix(leaf, c2, smoothstep(0.5, 0.56, tone));
-      leaf = mix(leaf, c3, smoothstep(0.72, 0.78, tone));
+      vec3 leaf = mix(c0, c1, smoothstep(0.3, 0.36, tone));
+      leaf = mix(leaf, c2, smoothstep(0.52, 0.58, tone));
+      leaf = mix(leaf, c3, smoothstep(0.74, 0.8, tone));
       leaf *= paint * 2.0;
-      col = leaf * (uSkyColor * 0.9 + uSunColor * (0.2 + 0.16 * smoothstep(0.5, 0.9, tone)));
+      // the sky's light gets into a crown's underside a little (a painter's blue-green there, not black)
+      col = leaf * (uSkyColor * 0.9 + uSunColor * (0.2 + 0.16 * smoothstep(0.5, 0.9, tone))) + vec3(0.02, 0.05, 0.06) * uSkyColor * (1.0 - smoothstep(0.3, 0.5, tone));
     } else if (kind > 14.5 && kind < 15.5) {
       // flowers: bright, lit mostly from the front
       col = paint * (uSunColor * 0.36 * smoothstep(0.3, 0.7, open) + uSkyColor * 0.55 + 0.04);

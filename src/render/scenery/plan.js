@@ -242,7 +242,7 @@ function* windmillSpot(site, P, r, near) {
     const s = r.range(sA, Math.max(sA + 1, sB));
     const x = side * (near ? r.range(18, 32) : r.range(60, 135));
     const f = site.at(s, x);
-    if (!site.fits(f.px, f.pz, 0, 3.2, 3.2, { gap: 1, r: 1 })) continue;
+    if (!site.fits(f.px, f.pz, 0, 3.2, 3.2, { gap: 1, r: 1, maxSlope: 1.4 })) continue;
     const y = site.heightAt(f.px, f.pz);
     const score = near ? -Math.abs(x) * 0.1 + r() : y + r() * 2;
     if (!best || score > best.score) best = { s, x, px: f.px, pz: f.pz, y, score };
@@ -250,7 +250,7 @@ function* windmillSpot(site, P, r, near) {
   if (!best) return;
   const yaw = site.faceRoad(best.s, best.x);
   site.take(best.px, best.pz, 0, 3.4, 3.4);
-  site.pad(best.px, best.pz, 0, 2.7, 2.7, { y: best.y, margin: 3, round: true });
+  site.pad(best.px, best.pz, 0, 2.7, 2.7, { y: best.y, margin: 5, round: true });
   P.items.push({ type: 'windmill', x: best.px, y: best.y, z: best.pz, yaw: yaw + (r() - 0.5) * 0.5, seed: r(), near });
 }
 
@@ -325,7 +325,7 @@ function putAt(site, P, r, type, s, x, half, o = {}) {
     const yaw = o.face ? site.faceRoad(ss, xx) + (r() - 0.5) * (o.turn ?? 0.5) : r() * TAU;
     if (site.nearGap(ss, 3) || !site.fits(f.px, f.pz, yaw, half, half, { gap: 0.25, r: 0.3 })) continue;
     site.take(f.px, f.pz, yaw, half, half);
-    if (o.pad !== false) site.pad(f.px, f.pz, yaw, half * 0.8, half * 0.8, { margin: 0.3, clear: o.clear ?? true, grow: o.grow ?? 1, round: true });
+    if (o.pad !== false) site.pad(f.px, f.pz, yaw, half * 0.6, half * 0.6, { margin: 0.3, clear: o.clear ?? true, grow: o.grow ?? 1, round: true, fringe: 0.35 });
     P.items.push({ type, x: f.px, z: f.pz, yaw, seed: r(), ...(o.extra || null) });
     return true;
   }
@@ -470,7 +470,7 @@ function* planWoods(site, P, r, q) {
       const x = side * r.range(10, 15);
       const f = site.at(s, x);
       const yaw = site.faceRoad(s, x) + (r() - 0.5) * 0.4;
-      if (site.nearGap(s, 6) || !site.fits(f.px, f.pz, yaw, 3.2, 2.7, { gap: 0.6 })) continue;
+      if (site.nearGap(s, 6) || !site.fits(f.px, f.pz, yaw, 3.2, 2.7, { gap: 0.6, maxSlope: 1.6 })) continue;
       const y = site.heightAt(f.px, f.pz) + 0.05;
       site.take(f.px, f.pz, yaw, 3.6, 3.1);
       site.pad(f.px, f.pz, yaw, 3.0, 2.6, { y, margin: 2.5 });
@@ -767,18 +767,19 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
         break;
       }
       case 'mill': {
-        const res = house(b, { x: it.x, y: it.y, z: it.z, yaw: it.yaw, w: it.w, d: it.d, storeys: 2, roof: 'side', wall: WALLS[1], roofC: ROOFS[3], door: DOORS[0], shutter: SHUTTERS[0], shutters: true, boxes: false, seed: it.seed }, detail);
+        // the mill house: rough stone walls, a big old roof
+        const res = house(b, { x: it.x, y: it.y, z: it.z, yaw: it.yaw, w: it.w, d: it.d, storeys: 2, roof: 'side', wall: C.stoneWarm, stone: true, roofC: ROOFS[3], door: DOORS[0], shutter: SHUTTERS[0], shutters: true, boxes: false, seed: it.seed }, detail);
         for (const t of res.tops.slice(0, 1)) tops.push([t[0], t[1], t[2], 0.9, 1]);
         const w = it.wheel;
         // the axle runs across the brook (along n); the wheel's bottom goes with the flow
         const yaw = Math.atan2(-w.nz, w.nx);
         b.place(w.x, w.y, w.z, yaw).ground(-1e4).seedOf(it.seed);
         const sgn = -Math.sin(yaw) * w.fx - Math.cos(yaw) * w.fz >= 0 ? 1 : -1;
-        T.waterWheel(b, w.R, 0.9, it.seed, sgn * 0.45);
-        // a stone pier under the axle's outer end
+        // its axle runs back into the mill (the house's near wall is ~2.5 m off), on a stone pier at the bank
+        T.waterWheel(b, w.R, 0.9, it.seed, sgn * 0.45, 2.6);
         b.place(w.x, w.y, w.z, yaw).still();
-        b.paint(C.stone, 10, 0);
-        b.box(0.75, -w.R - 0.6, -0.45, 1.6, 0.0, 0.45, 4);
+        b.paint(C.stoneWarm, 10, 0);
+        b.box(0.9, -w.R - 0.8, -0.5, 1.9, -0.12, 0.5, 4);
         break;
       }
       case 'fountain': {
