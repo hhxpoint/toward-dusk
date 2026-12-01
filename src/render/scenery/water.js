@@ -290,12 +290,23 @@ export class WaterStore {
     this.uv = [];
     this.idx = [];
     this.n = 0;
+    this.bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   }
 
   vert(x, y, z, depth, speed, fx, fz, u, v, fade) {
-    this.pos.push(x - this.O[0], y - this.O[1], z - this.O[2]);
+    const px = x - this.O[0];
+    const py = y - this.O[1];
+    const pz = z - this.O[2];
+    this.pos.push(px, py, pz);
     this.wat.push(depth, speed, fx, fz);
     this.uv.push(u, v, fade);
+    const B = this.bb;
+    if (px < B[0]) B[0] = px;
+    if (py < B[1]) B[1] = py;
+    if (pz < B[2]) B[2] = pz;
+    if (px > B[3]) B[3] = px;
+    if (py > B[4]) B[4] = py;
+    if (pz > B[5]) B[5] = pz;
     return this.n++;
   }
 
@@ -305,8 +316,10 @@ export class WaterStore {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('aWater', new THREE.Float32BufferAttribute(this.wat, 4));
     g.setAttribute('aUv', new THREE.Float32BufferAttribute(this.uv, 3));
-    g.setIndex(this.n > 65000 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
-    g.computeBoundingSphere();
+    g.setIndex(new THREE.Uint16BufferAttribute(this.idx, 1));
+    const [x0, y0, z0, x1, y1, z1] = this.bb;
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 0.5);
     return g;
   }
 }

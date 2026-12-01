@@ -97,7 +97,10 @@ export function createScenery(ctx) {
       const t = now();
       const r = gen.next();
       const dt = now() - t;
-      if (dt > stats.maxStep) stats.maxStep = dt;
+      if (dt > stats.maxStep) {
+        stats.maxStep = dt;
+        stats.maxWhere = clock.label;
+      }
       if (r.done) return r.value;
       yield;
     }
@@ -119,6 +122,7 @@ export function createScenery(ctx) {
   function finishPlan(rec) {
     const keep = clock.budget;
     clock.budget = Infinity;
+    clock.label = 'plan';
     try {
       while (!rec.gen.next().done);
     } catch (err) {
@@ -164,11 +168,13 @@ export function createScenery(ctx) {
       yield* boardwalk(b, seg, ctx.terrain, P.gaps || [], clock);
       yield* lilies(b, seg, ctx.terrain, q.detail, clock);
     }
+    clock.label = 'brook';
     for (const br of P.brooks) yield* brookRibbon(ws, br, ground, clock);
     const group = new THREE.Group();
     group.name = `scenery ${seg.id}`;
     let verts = 0;
     let tris = 0;
+    clock.label = 'geometry';
     for (const g of toGeometries(THREE, b.finish())) {
       const m = new THREE.Mesh(g, paintMat);
       m.name = 'scenery';
@@ -212,6 +218,7 @@ export function createScenery(ctx) {
   /** The lake's sheet over one chunk. */
   function* lake(ch) {
     clock.start();
+    clock.label = 'lake';
     const ws = yield* lakeChunk(ch, notLake);
     if (!ws) return null;
     const g = ws.geometry(THREE);
@@ -340,6 +347,7 @@ export function createScenery(ctx) {
         planSliceMs: Math.round(stats.planSlice * 100) / 100,
         pending: pending.length,
         maxStepMs: Math.round(stats.maxStep * 100) / 100,
+        maxWhere: stats.maxWhere,
       };
     },
   };

@@ -131,6 +131,7 @@ export class Builder {
   _alloc(vcap, icap) {
     this.n = 0;
     this.ni = 0;
+    this.bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     this.vcap = vcap;
     this.icap = icap;
     this.pos = new Float32Array(vcap * 3);
@@ -193,6 +194,7 @@ export class Builder {
       piv: this.piv.subarray(0, this.n * 4),
       gnd: this.gnd.subarray(0, this.n),
       idx: this.idx.subarray(0, this.ni),
+      box: this.bb,
     };
   }
 
@@ -377,9 +379,19 @@ export class Builder {
     const t = this.t;
     const N = this.NL;
     const i3 = i * 3;
-    this.pos[i3] = L[0] * x + L[1] * y + L[2] * z + t[0];
-    this.pos[i3 + 1] = L[3] * x + L[4] * y + L[5] * z + t[1];
-    this.pos[i3 + 2] = L[6] * x + L[7] * y + L[8] * z + t[2];
+    const px = L[0] * x + L[1] * y + L[2] * z + t[0];
+    const py = L[3] * x + L[4] * y + L[5] * z + t[1];
+    const pz = L[6] * x + L[7] * y + L[8] * z + t[2];
+    this.pos[i3] = px;
+    this.pos[i3 + 1] = py;
+    this.pos[i3 + 2] = pz;
+    const B = this.bb;
+    if (px < B[0]) B[0] = px;
+    if (py < B[1]) B[1] = py;
+    if (pz < B[2]) B[2] = pz;
+    if (px > B[3]) B[3] = px;
+    if (py > B[4]) B[4] = py;
+    if (pz > B[5]) B[5] = pz;
     const wx = N[0] * nx + N[1] * ny + N[2] * nz;
     const wy = N[3] * nx + N[4] * ny + N[5] * nz;
     const wz = N[6] * nx + N[7] * ny + N[8] * nz;
@@ -698,21 +710,28 @@ export class Builder {
   }
 }
 
-/** Turn finished vertex stores into BufferGeometries. */
+/**
+ * Turn finished vertex stores into BufferGeometries. No copies: the attributes are views of the stores' own arrays
+ * (each store belongs to one build). Bounds come from the box the builder kept while writing (and the sphere round
+ * it), not three's two-pass fit: this runs inside a streaming step and must stay short.
+ */
 export function toGeometries(THREE, parts) {
   const out = [];
   for (const p of parts) {
     if (!p.ni) continue;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(p.pos.slice(), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(p.nor.slice(), 3));
-    g.setAttribute('aPaint', new THREE.BufferAttribute(p.pnt.slice(), 4, true));
-    g.setAttribute('aInfo', new THREE.BufferAttribute(p.inf.slice(), 4));
-    g.setAttribute('aMove', new THREE.BufferAttribute(p.mov.slice(), 4));
-    g.setAttribute('aPivot', new THREE.BufferAttribute(p.piv.slice(), 4));
-    g.setAttribute('aGround', new THREE.BufferAttribute(p.gnd.slice(), 1));
-    g.setIndex(new THREE.BufferAttribute(p.idx.slice(), 1));
-    g.computeBoundingSphere();
+    g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3));
+    g.setAttribute('aPaint', new THREE.BufferAttribute(p.pnt, 4, true));
+    g.setAttribute('aInfo', new THREE.BufferAttribute(p.inf, 4));
+    g.setAttribute('aMove', new THREE.BufferAttribute(p.mov, 4));
+    g.setAttribute('aPivot', new THREE.BufferAttribute(p.piv, 4));
+    g.setAttribute('aGround', new THREE.BufferAttribute(p.gnd, 1));
+    g.setIndex(new THREE.BufferAttribute(p.idx, 1));
+    const [x0, y0, z0, x1, y1, z1] = p.box;
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+    // (moving parts swing a little outside their rest pose: a metre of slack)
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 1);
     out.push(g);
   }
   return out;

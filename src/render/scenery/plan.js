@@ -741,6 +741,7 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
   const detail = q.detail;
   let k = 0;
   for (const it of P.items) {
+    clock.label = it.type;
     yield* prefetch(it, ground, clock);
     switch (it.type) {
       case 'house': {
