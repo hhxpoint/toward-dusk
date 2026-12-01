@@ -23,7 +23,8 @@ jobs:
         with:
           node-version: 22
       - name: Install
-        run: npm install --no-audit --no-fund
+        # only what the build needs (three + esbuild); retry once: npm's registry connection is occasionally reset
+        run: npm install --omit=dev --no-audit --no-fund || (sleep 5 && npm install --omit=dev --no-audit --no-fund)
       - name: Core tests
         run: node --test
       - name: Build the web version
