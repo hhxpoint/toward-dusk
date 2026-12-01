@@ -150,7 +150,12 @@ vec3 applyFog(vec3 c, vec3 world) {
 // The meadow as it is painted: three greens chosen by tone (healing).
 vec3 meadowGreen(float tone) {
   vec3 c = mix(vec3(0.05, 0.25, 0.07), vec3(0.15, 0.46, 0.085), smoothstep(0.2, 0.5, tone));
-  return mix(c, vec3(0.3, 0.57, 0.12), smoothstep(0.56, 0.9, tone));
+  c = mix(c, vec3(0.3, 0.57, 0.12), smoothstep(0.56, 0.9, tone));
+  // moonlight is not a spotlight: at night the meadow keeps its hue and loses its chroma, and the whole field
+  // sits a little lower so the road and the lamps stay the brightest things on screen
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 night = mix(vec3(l), vec3(0.55, 0.66, 1.0) * l * 1.15, 0.62);
+  return mix(c, night, uNight * 0.72) * (1.0 - 0.18 * uNight);
 }
 
 // The light a green gets: near-neutral sun, and a painter's blue in the shade (healing). At night the moon's
