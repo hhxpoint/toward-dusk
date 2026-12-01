@@ -1,0 +1,766 @@
+// What stands beside each stretch, decided when the stretch is planned (~1 km ahead) so the land can be shaped for
+// it in time (pads under houses, blocks under fences, walls, mills and sheep), and built when it comes near.
+//
+// planStretch(ctx, seg, P, q): fills P.items (plain data: kind, world position, sizes, seeds) and registers one land
+// feature for all of the stretch's footprints. buildItems(...): a generator writing every item into the stretch's
+// builder (solid) and water store, collecting chimney tops for the smoke.
+
+import { CFG } from '../../core/config.js';
+import { rng } from './geom.js';
+import { Site } from './site.js';
+import { WALLS, ROOFS, SLATE, SHUTTERS, DOORS, C } from './palette.js';
+import { house, chapel, hut, boathouse } from './houses.js';
+import * as T from './things.js';
+import { waterDisc, waterStyle } from './water.js';
+
+const EDGE = CFG.pathHalf;
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/** The s range beside a stretch where things may stand (clear of both junctions and the roads that meet there). */
+function span(seg, far = false) {
+  const a = seg.first ? -70 : far ? 34 : 16;
+  const b = seg.L - (far ? 34 : 18);
+  return [a, b];
+}
+
+// ------------------------------------------------------------------------------------------------ the village
+function planVillage(site, P, r, q) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  let chapelLeft = r() < 0.55 && seg.L > 140;
+  const chapelSide = r() < 0.5 ? -1 : 1;
+  const walls = [];
+  // a fountain on a little square near one of the junctions
+  if (r() < 0.75) {
+    const atStart = r() < 0.5;
+    const s = atStart ? sA + 6 : sB - 6;
+    const side = r() < 0.5 ? -1 : 1;
+    const x = side * (EDGE + 6.2);
+    const f = site.at(s, x);
+    if (site.fits(f.px, f.pz, 0, 3.6, 3.6, { gap: 0.3 })) {
+      const y = clamp(site.heightAt(f.px, f.pz), seg.height(s) - 0.2, seg.height(s) + 0.6);
+      site.take(f.px, f.pz, 0, 3.6, 3.6);
+      site.pad(f.px, f.pz, 0, 3.4, 3.4, { y, margin: 2.5 });
+      P.items.push({ type: 'fountain', x: f.px, y, z: f.pz, seed: r() });
+      if (r() < 0.8) {
+        const fb = site.at(s + 3.2, x - side * 2.6);
+        P.items.push({ type: 'bench', x: fb.px, z: fb.pz, yaw: site.faceRoad(s, x) + Math.PI / 2, seed: r() });
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    let s = sA + r.range(0, 5);
+    let prev = null;
+    while (s < sB - 6) {
+      // the chapel, now and then: set further back, its gable to the street, a tower at its side
+      if (chapelLeft && side === chapelSide && s > sA + 25 && s < sB - 25) {
+        const set = r.range(5, 8);
+        const sc = s + 6;
+        const x = side * (EDGE + set + 6.8);
+        const f = site.at(sc, x);
+        const yaw = site.faceRoad(sc, x);
+        // the footprint's middle is 2 m along the chapel's own x from its origin (the tower stands to one side)
+        const cx = f.px + Math.cos(yaw) * 2;
+        const cz = f.pz - Math.sin(yaw) * 2;
+        if (!site.nearGap(sc, 10) && site.fits(cx, cz, yaw, 5.8, 7.0, { gap: 0.6 })) {
+          const y = clamp(site.heightAt(f.px, f.pz), seg.height(sc) - 0.3, seg.height(sc) + 1.0) + 0.05;
+          site.take(cx, cz, yaw, 6.2, 7.4);
+          site.pad(cx, cz, yaw, 6.0, 7.2, { y, margin: 3.5 });
+          P.items.push({ type: 'chapel', x: f.px, y, z: f.pz, yaw, wall: WALLS[0], roof: r() < 0.6 ? SLATE : ROOFS[1], seed: r() });
+          chapelLeft = false;
+          prev = null;
+          s = sc + 8 + r.range(2, 5);
+          continue;
+        }
+      }
+      const W = r.range(6.6, 9.8);
+      const D = r.range(5.8, 7.6);
+      const set = r.range(2.6, 4.6);
+      const sc = s + W / 2;
+      if (sc + W / 2 > sB) break;
+      const xc = side * (EDGE + set + D / 2);
+      const f = site.at(sc, xc);
+      const px = f.px;
+      const pz = f.pz;
+      const yaw = site.faceRoad(sc, xc);
+      if (site.nearGap(sc, W / 2 + 2) || !site.fits(px, pz, yaw, W / 2, D / 2, { gap: 0.5 })) {
+        s += 2.5;
+        prev = null;
+        continue;
+      }
+      const roadY = seg.height(sc);
+      const y = clamp(site.heightAt(px, pz), roadY - 0.3, roadY + 1.0) + 0.05;
+      site.take(px, pz, yaw, W / 2 + 0.3, D / 2 + 0.3);
+      site.pad(px, pz, yaw, W / 2 + 0.25, D / 2 + 0.25, { y, margin: 3.2 });
+      // the front yard: nothing tall grows between the house and the street
+      const fy = site.at(sc, side * (EDGE + set / 2 + 0.2));
+      site.pad(fy.px, fy.pz, yaw, W / 2, set / 2, { clear: false, grow: 0.75, margin: 0.4 });
+      const storeys = r() < 0.55 ? 2 : 1;
+      P.items.push({
+        type: 'house',
+        x: px,
+        y,
+        z: pz,
+        yaw,
+        w: W,
+        d: D,
+        storeys,
+        roof: r.pick(['side', 'side', 'front', 'hip', 'side']),
+        wall: r.pick(WALLS),
+        roofC: r() < 0.07 ? SLATE : r.pick(ROOFS),
+        door: r.pick(DOORS),
+        shutter: r.pick(SHUTTERS),
+        shutters: r() < 0.62,
+        boxes: r() < 0.6,
+        seed: r(),
+        smoke: r() < 0.55,
+      });
+      // between this house and the last: a yard wall with a gate, a washing line behind it
+      const s0 = s;
+      if (prev && s0 - prev.end > 2.2) {
+        const xw = side * (EDGE + Math.min(prev.set, set) + 0.5);
+        const a = site.at(prev.end + 0.25, xw);
+        const ax = a.px;
+        const az = a.pz;
+        const bpt = site.at(s0 - 0.25, xw);
+        const ok = site.fits((ax + bpt.px) / 2, (az + bpt.pz) / 2, yaw + Math.PI / 2, 0.3, (s0 - prev.end) / 2 - 0.4, { gap: 0.1, r: 0.2 });
+        if (ok) {
+          const wy = Math.min(prev.y, y);
+          const w = { type: 'yardwall', ax, az, bx: bpt.px, bz: bpt.pz, y: wy, h: r.range(1.35, 1.8), gate: s0 - prev.end > 3, gateAt: (r() - 0.5) * Math.max(0, s0 - prev.end - 3) * 0.5, wall: prev.wall, roof: prev.roof, seed: r() };
+          P.items.push(w);
+          walls.push(w);
+          site.pad((ax + bpt.px) / 2, (az + bpt.pz) / 2, yaw + Math.PI / 2, 0.35, (s0 - prev.end) / 2, { margin: 0.6 });
+          if (s0 - prev.end > 4.2 && r() < 0.65) {
+            const xl = side * (EDGE + Math.max(prev.set, set) + 2.0);
+            const la = site.at(prev.end + 0.8, xl);
+            const lb = site.at(s0 - 0.8, xl);
+            if (site.fits((la.px + lb.px) / 2, (la.pz + lb.pz) / 2, yaw, (s0 - prev.end) / 2 - 0.6, 0.4, { gap: 0.1, r: 0.2 })) {
+              P.items.push({ type: 'laundry', ax: la.px, az: la.pz, bx: lb.px, bz: lb.pz, seed: r() });
+              site.take((la.px + lb.px) / 2, (la.pz + lb.pz) / 2, yaw, (s0 - prev.end) / 2 - 0.6, 0.4);
+            }
+          }
+        }
+      }
+      // a barrel or a bench by some doors
+      if (r() < 0.35) {
+        const bs = sc + (r() < 0.5 ? -1 : 1) * (W / 2 - 0.6);
+        const bf = site.at(bs, side * (EDGE + set - 0.55));
+        if (site.fits(bf.px, bf.pz, yaw, 0.4, 0.4, { gap: 0.05, r: 0.2 })) {
+          P.items.push(r() < 0.5 ? { type: 'barrel', x: bf.px, z: bf.pz, seed: r() } : { type: 'bench', x: bf.px, z: bf.pz, yaw, seed: r() });
+          site.take(bf.px, bf.pz, yaw, 0.5, 0.5);
+        }
+      }
+      // now and then a second house behind, the village running on back from the street
+      if (q.detail > 0.7 && r() < 0.32) {
+        const D2 = r.range(6, 8);
+        const W2 = r.range(7, 10);
+        const x2 = side * (EDGE + set + D + r.range(4, 7) + D2 / 2);
+        const f2 = site.at(sc + r.range(-2, 2), x2);
+        const yaw2 = yaw + (r() < 0.3 ? Math.PI / 2 : 0);
+        if (site.fits(f2.px, f2.pz, yaw2, W2 / 2, D2 / 2, { gap: 0.8 })) {
+          const y2 = clamp(site.heightAt(f2.px, f2.pz), roadY - 0.5, roadY + 2.5) + 0.05;
+          site.take(f2.px, f2.pz, yaw2, W2 / 2 + 0.3, D2 / 2 + 0.3);
+          site.pad(f2.px, f2.pz, yaw2, W2 / 2 + 0.25, D2 / 2 + 0.25, { y: y2, margin: 3 });
+          P.items.push({ type: 'house', x: f2.px, y: y2, z: f2.pz, yaw: yaw2, w: W2, d: D2, storeys: 2, roof: r.pick(['side', 'front', 'hip']), wall: r.pick(WALLS), roofC: r.pick(ROOFS), door: r.pick(DOORS), shutter: r.pick(SHUTTERS), shutters: r() < 0.5, boxes: r() < 0.3, seed: r(), smoke: r() < 0.5 });
+        }
+      }
+      prev = { end: s + W, set, y, wall: P.items[P.items.length - 1].wall || WALLS[0], roof: ROOFS[0] };
+      const last = P.items.find((it) => it.type === 'house' && it.x === px && it.z === pz);
+      if (last) {
+        prev.wall = last.wall;
+        prev.roof = last.roofC;
+      }
+      s += W + r.range(1.4, 6.5);
+    }
+  }
+  // a cat asleep on one of the yard walls
+  if (walls.length && r() < 0.8) {
+    const w = r.pick(walls);
+    const t = 0.25 + r() * 0.5;
+    P.items.push({ type: 'cat', x: w.ax + (w.bx - w.ax) * t, z: w.az + (w.bz - w.az) * t, y: w.y + w.h + 0.16, yaw: r() * TAU, seed: r() });
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ fields
+/** Fence (or wall) runs along the road and away from it up the land. */
+function fieldBounds(site, P, r, q, o) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  const runs = Math.round((o.runs || 2) * (0.6 + 0.4 * q.detail));
+  for (let k = 0; k < runs; k++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const wall = r() < (o.walls ?? 0.4);
+    const x = side * (wall ? r.range(9, 15) : r.range(7.4, 10));
+    const len = r.range(24, 64);
+    const s0 = r.range(sA, Math.max(sA + 1, sB - len));
+    const pts = [];
+    for (let s = s0; s <= s0 + len; s += 4) {
+      const f = site.at(s, x);
+      if (site.nearGap(s, 5) || !site.freeAt(f.px, f.pz, 0.4)) {
+        if (pts.length > 2) break;
+        pts.length = 0;
+        continue;
+      }
+      pts.push([f.px, f.pz]);
+    }
+    // and turning away from the road at its end, up the field
+    if (pts.length > 3 && r() < 0.6) {
+      const sEnd = s0 + (pts.length - 1) * 4;
+      const out = r.range(12, 40);
+      for (let d = 4; d <= out; d += 4) {
+        const f = site.at(sEnd, x + side * d);
+        if (!site.freeAt(f.px, f.pz, 0.4)) break;
+        pts.push([f.px, f.pz]);
+      }
+    }
+    if (pts.length < 3) continue;
+    if (!claimLine(site, pts, wall ? 0.45 : 0.25)) continue;
+    P.items.push({ type: wall ? 'drywall' : 'fence', pts, seed: r() });
+  }
+}
+
+/** Take a polyline's footprint (if nothing of ours is in the way) and pad it. */
+function claimLine(site, pts, half) {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const yaw = Math.atan2(bx - ax, bz - az);
+    const len = Math.hypot(bx - ax, bz - az);
+    for (const t of site.taken) {
+      const dx = (ax + bx) / 2 - t.x;
+      const dz = (az + bz) / 2 - t.z;
+      if (Math.hypot(dx, dz) < len / 2 + Math.hypot(t.hx, t.hz) + 0.3) {
+        // a closer look: the segment against the footprint's circle
+        const r = Math.hypot(t.hx, t.hz) + half;
+        const l2 = len * len;
+        let u = ((t.x - ax) * (bx - ax) + (t.z - az) * (bz - az)) / l2;
+        u = Math.max(0, Math.min(1, u));
+        if (Math.hypot(ax + (bx - ax) * u - t.x, az + (bz - az) * u - t.z) < r) return false;
+      }
+    }
+    void yaw;
+  }
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const yaw = Math.atan2(bx - ax, bz - az);
+    const len = Math.hypot(bx - ax, bz - az);
+    site.take((ax + bx) / 2, (az + bz) / 2, yaw + Math.PI / 2, len / 2, half);
+    site.pad((ax + bx) / 2, (az + bz) / 2, yaw + Math.PI / 2, len / 2 + 0.2, half, { margin: 0.3, fringe: 0.3 });
+  }
+  return true;
+}
+
+function flock(site, P, r, q, o = {}) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  const flocks = o.flocks ?? r.int(1, 2);
+  for (let k = 0; k < flocks; k++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const sc = r.range(sA + 5, sB - 5);
+    const xc = side * r.range(o.near || 13, o.far || 40);
+    const c = site.at(sc, xc);
+    const n = Math.round(r.int(3, 8) * (0.5 + 0.5 * q.detail));
+    for (let i = 0; i < n; i++) {
+      for (let tries = 0; tries < 6; tries++) {
+        const a = r() * TAU;
+        const d = Math.sqrt(r()) * 7;
+        const x = c.px + Math.cos(a) * d;
+        const z = c.pz + Math.sin(a) * d;
+        const yaw = r() * TAU;
+        if (!site.fits(x, z, yaw, 0.45, 0.8, { gap: 0.25, r: 0.3 })) continue;
+        site.take(x, z, yaw, 0.45, 0.8);
+        site.pad(x, z, yaw, 0.4, 0.75, { clear: false, grow: 0.55, margin: 0.2 });
+        P.items.push({ type: 'sheep', x, z, yaw, seed: r(), scale: r() < 0.2 ? 0.66 : 0.95 + r() * 0.12 });
+        break;
+      }
+    }
+  }
+}
+
+/** A windmill: far out on high ground, or near the road among the wheat. */
+function windmillSpot(site, P, r, near) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg, true);
+  let best = null;
+  for (let k = 0; k < 10; k++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const s = r.range(sA, Math.max(sA + 1, sB));
+    const x = side * (near ? r.range(18, 32) : r.range(60, 135));
+    const f = site.at(s, x);
+    if (!site.fits(f.px, f.pz, 0, 3.2, 3.2, { gap: 1, r: 1 })) continue;
+    const y = site.heightAt(f.px, f.pz);
+    const score = near ? -Math.abs(x) * 0.1 + r() : y + r() * 2;
+    if (!best || score > best.score) best = { s, x, px: f.px, pz: f.pz, y, score };
+  }
+  if (!best) return;
+  const yaw = site.faceRoad(best.s, best.x);
+  site.take(best.px, best.pz, 0, 3.4, 3.4);
+  site.pad(best.px, best.pz, 0, 3.0, 3.0, { y: best.y, margin: 3 });
+  P.items.push({ type: 'windmill', x: best.px, y: best.y, z: best.pz, yaw: yaw + (r() - 0.5) * 0.5, seed: r(), near });
+}
+
+function scatter(site, P, r, type, n, near, far, o = {}) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  let placed = 0;
+  for (let k = 0; k < n * 4 && placed < n; k++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const s = r.range(sA, sB);
+    const x = side * r.range(near, far);
+    const f = site.at(s, x);
+    const yaw = o.face ? site.faceRoad(s, x) + (r() - 0.5) * 0.6 : r() * TAU;
+    const hs = o.half || 0.6;
+    if (site.nearGap(s, 3) || !site.fits(f.px, f.pz, yaw, hs, hs, { gap: 0.3, r: 0.3 })) continue;
+    site.take(f.px, f.pz, yaw, hs, hs);
+    if (o.pad !== false) site.pad(f.px, f.pz, yaw, hs * 0.8, hs * 0.8, { margin: 0.3, clear: o.clear ?? true });
+    P.items.push({ type, x: f.px, z: f.pz, yaw, seed: r(), ...(o.extra ? o.extra(r) : null) });
+    placed++;
+  }
+  return placed;
+}
+
+/** Stones lying about in loose groups (healing's: one or two big ones to a group, the rest small). */
+function stones(site, P, r, groups, near, far) {
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  for (let g = 0; g < groups; g++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const c = site.at(r.range(sA, sB), side * r.range(near, far));
+    const n = r.int(2, 6);
+    const spread = r.range(2, 5);
+    for (let i = 0; i < n; i++) {
+      const a = r() * TAU;
+      const d = spread * Math.sqrt(r());
+      const x = c.px + Math.cos(a) * d;
+      const z = c.pz + Math.sin(a) * d;
+      const size = i < 2 ? r.range(0.5, 1.2) : r.range(0.18, 0.45);
+      if (!site.fits(x, z, 0, size, size, { gap: 0.1, r: 0.2 })) continue;
+      site.take(x, z, 0, size, size);
+      site.pad(x, z, 0, size * 0.8, size * 0.8, { margin: 0.2 });
+      P.items.push({ type: 'stone', x, z, size, seed: r() });
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ per place
+function planMeadow(site, P, r, q) {
+  fieldBounds(site, P, r, q, { runs: 3, walls: 0.45 });
+  flock(site, P, r, q, { flocks: r.int(1, 2) });
+  if (r() < 0.4) windmillSpot(site, P, r, false);
+  stones(site, P, r, r.int(1, 3), 8, 40);
+}
+
+function planOrchard(site, P, r, q) {
+  fieldBounds(site, P, r, q, { runs: 1, walls: 0.2 });
+  scatter(site, P, r, 'ladder', r.int(2, 4), 7, 18);
+  scatter(site, P, r, 'basket', r.int(3, 6), 6.6, 14, { half: 0.4 });
+  scatter(site, P, r, 'crate', r.int(2, 4), 6.6, 14, { half: 0.45 });
+  if (r() < 0.5) scatter(site, P, r, 'bench', 1, 7, 10, { face: true, half: 1.0 });
+}
+
+function planBrook(site, P, r, q) {
+  fieldBounds(site, P, r, q, { runs: 2, walls: 0.35 });
+  if (r() < 0.6) flock(site, P, r, q, { flocks: 1 });
+  stones(site, P, r, r.int(1, 3), 7, 30);
+  const brooks = P.brooks.filter((b) => b.style === 'brook');
+  if (!brooks.length) return;
+  // a mill with a water wheel on one brook, a footbridge over another (or the same, further along)
+  const mb = r.pick(brooks);
+  millOn(site, P, r, mb);
+  footbridgeOn(site, P, r, r.pick(brooks));
+}
+
+/** Along a brook's course: the point at lateral distance t (index space), its frame. */
+function courseAt(br, t) {
+  const i = Math.max(br.iA, Math.min(br.iB - 1, br.i0 + Math.round(t / 4)));
+  const p = br.points[i];
+  const q = br.points[i + 1];
+  let tx = q[0] - p[0];
+  let tz = q[1] - p[1];
+  const l = Math.hypot(tx, tz) || 1;
+  tx /= l;
+  tz /= l;
+  return { i, x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2, tx, tz, nx: -tz, nz: tx, level: (br.levels[i] + br.levels[i + 1]) / 2, half: (br.halfs[i] + br.halfs[i + 1]) / 2 };
+}
+
+function millOn(site, P, r, br) {
+  for (let k = 0; k < 6; k++) {
+    const t = (r() < 0.5 ? -1 : 1) * r.range(14, 34);
+    if (t / 4 + br.i0 < br.iA + 2 || t / 4 + br.i0 > br.iB - 2) continue;
+    const c = courseAt(br, t);
+    const side = r() < 0.5 ? -1 : 1;
+    const W = 6.5;
+    const D = 5.5;
+    const off = c.half + 1.6 + D / 2;
+    const hx = c.x + c.nx * off * side;
+    const hz = c.z + c.nz * off * side;
+    // the house's long side along the brook, its front (+z) facing it
+    const yaw = Math.atan2(-c.nx * side, -c.nz * side);
+    if (!site.fits(hx, hz, yaw, W / 2, D / 2, { gap: 0.5 })) continue;
+    const y = Math.max(site.heightAt(hx, hz), c.level + 0.5);
+    site.take(hx, hz, yaw, W / 2 + 0.4, D / 2 + 0.4);
+    site.pad(hx, hz, yaw, W / 2 + 0.2, D / 2 + 0.2, { y, margin: 2.5 });
+    const R = 1.75;
+    const wx = c.x + c.nx * (c.half - 0.25) * side;
+    const wz = c.z + c.nz * (c.half - 0.25) * side;
+    P.items.push({ type: 'mill', x: hx, y, z: hz, yaw, w: W, d: D, wheel: { x: wx, y: c.level + R - 0.4, z: wz, R, fx: c.tx * br.flow, fz: c.tz * br.flow, nx: c.nx * side, nz: c.nz * side }, seed: r() });
+    site.take(wx, wz, yaw, 1.2, 2.0);
+    return;
+  }
+}
+
+function footbridgeOn(site, P, r, br) {
+  for (let k = 0; k < 6; k++) {
+    const t = (r() < 0.5 ? -1 : 1) * r.range(20, 46);
+    if (t / 4 + br.i0 < br.iA + 2 || t / 4 + br.i0 > br.iB - 2) continue;
+    const c = courseAt(br, t);
+    const reach = c.half + 2.2;
+    const ax = c.x - c.nx * reach;
+    const az = c.z - c.nz * reach;
+    const bx = c.x + c.nx * reach;
+    const bz = c.z + c.nz * reach;
+    const yaw = Math.atan2(bx - ax, bz - az);
+    let clash = false;
+    for (const tk of site.taken) if (Math.hypot(tk.x - c.x, tk.z - c.z) < reach + Math.hypot(tk.hx, tk.hz)) clash = true;
+    if (clash) continue;
+    site.take(c.x, c.z, yaw + Math.PI / 2, 0.8, reach);
+    site.pad(c.x, c.z, yaw + Math.PI / 2, 0.75, reach, { margin: 0.3, clear: false, grow: 0.3 });
+    P.items.push({ type: 'footbridge', ax, az, bx, bz, seed: r() });
+    return;
+  }
+}
+
+function planWheat(site, P, r, q) {
+  if (r() < 0.75) windmillSpot(site, P, r, true);
+  scatter(site, P, r, 'scarecrow', r.int(1, 3), 9, 30, { face: true, half: 0.9 });
+  // stooks in rows across a cut field
+  const seg = site.seg;
+  const [sA, sB] = span(seg);
+  const fields = r.int(1, 2);
+  for (let k = 0; k < fields; k++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const s0 = r.range(sA, Math.max(sA + 1, sB - 30));
+    const rows = r.int(2, 4);
+    for (let j = 0; j < rows; j++) {
+      const x = side * (9 + j * 4.5 + r() * 0.8);
+      for (let s = s0; s < Math.min(sB, s0 + r.range(14, 32)); s += 3.6 + r() * 0.8) {
+        const f = site.at(s, x + (r() - 0.5) * 0.6);
+        if (!site.fits(f.px, f.pz, 0, 0.6, 0.6, { gap: 0.2, r: 0.3 })) continue;
+        site.take(f.px, f.pz, 0, 0.6, 0.6);
+        site.pad(f.px, f.pz, 0, 0.5, 0.5, { margin: 0.2 });
+        P.items.push({ type: 'stook', x: f.px, z: f.pz, seed: r() });
+      }
+    }
+  }
+  if (r() < 0.6) scatter(site, P, r, 'haystack', r.int(1, 2), 22, 50, { half: 2.2 });
+}
+
+function planWoods(site, P, r, q) {
+  scatter(site, P, r, 'stump', r.int(4, 9), 6.4, 20, { half: 0.6 });
+  scatter(site, P, r, 'woodpile', r.int(1, 2), 7, 14, { face: true, half: 1.9 });
+  if (r() < 0.6) {
+    const seg = site.seg;
+    const [sA, sB] = span(seg);
+    for (let k = 0; k < 6; k++) {
+      const side = r() < 0.5 ? -1 : 1;
+      const s = r.range(sA + 6, sB - 6);
+      const x = side * r.range(10, 16);
+      const f = site.at(s, x);
+      const yaw = site.faceRoad(s, x) + (r() - 0.5) * 0.4;
+      if (site.nearGap(s, 6) || !site.fits(f.px, f.pz, yaw, 3.2, 2.7, { gap: 0.6 })) continue;
+      const y = site.heightAt(f.px, f.pz) + 0.05;
+      site.take(f.px, f.pz, yaw, 3.6, 3.1);
+      site.pad(f.px, f.pz, yaw, 3.0, 2.6, { y, margin: 2.5 });
+      P.items.push({ type: 'hut', x: f.px, y, z: f.pz, yaw, seed: r() });
+      // the chopping block by its door
+      const cb = site.at(s + 2.5, x - Math.sign(x) * 3.2);
+      if (site.fits(cb.px, cb.pz, 0, 0.5, 0.5, { gap: 0.1, r: 0.2 })) {
+        site.take(cb.px, cb.pz, 0, 0.5, 0.5);
+        P.items.push({ type: 'stump', x: cb.px, z: cb.pz, seed: r(), axe: true });
+      }
+      break;
+    }
+  }
+  stones(site, P, r, r.int(1, 2), 7, 25);
+}
+
+function planLake(site, P, r, q) {
+  const seg = site.seg;
+  const terrain = site.terrain;
+  const S = {};
+  // a jetty off the boardwalk or two, a boat or two tied up at its end
+  const jetties = r.int(1, 2);
+  for (let k = 0; k < jetties; k++) {
+    for (let tries = 0; tries < 8; tries++) {
+      const s = r.range(40, seg.L - 40);
+      if (site.nearGap(s, 5) || site.lanterns.some((l) => Math.abs(l.s - s) < 4)) continue;
+      const side = r() < 0.5 ? -1 : 1;
+      const len = r.range(7, 12);
+      const a = site.at(s, side * (EDGE + 0.25));
+      const ax = a.px;
+      const az = a.pz;
+      const deckY = a.py - 0.18;
+      const bpt = site.at(s, side * (EDGE + 0.25 + len));
+      const end = terrain.sample(bpt.px, bpt.pz, S);
+      if (!(end.water > end.y + 0.3)) continue;
+      const mid = site.at(s, side * (EDGE + 0.25 + len / 2));
+      const yaw = Math.atan2(bpt.px - ax, bpt.pz - az);
+      let clash = false;
+      for (const t of site.taken) if (!t.lantern && Math.hypot(t.x - mid.px, t.z - mid.pz) < len / 2 + Math.hypot(t.hx, t.hz) + 1) clash = true;
+      if (clash) continue;
+      site.take(mid.px, mid.pz, yaw, 0.9, len / 2 + 0.3);
+      site.pad(mid.px, mid.pz, yaw, 0.85, len / 2, { margin: 0.3 });
+      P.items.push({ type: 'jetty', ax, az, bx: bpt.px, bz: bpt.pz, deckY, seed: r() });
+      const nb = r.int(1, 2);
+      for (let i = 0; i < nb; i++) {
+        const along = len * (0.55 + 0.35 * i);
+        const p = site.at(s + (i % 2 ? -1 : 1) * 1.9, side * (EDGE + 0.25 + along));
+        const w = terrain.sample(p.px, p.pz, S);
+        if (!(w.water > w.y + 0.25)) continue;
+        P.items.push({ type: 'boat', x: p.px, y: w.water, z: p.pz, yaw: yaw + (r() - 0.5) * 0.25 + (r() < 0.5 ? Math.PI : 0), seed: r() });
+      }
+      break;
+    }
+  }
+  // a boathouse where the land comes down to the water near one end of the lake
+  if (r() < 0.75) {
+    for (let tries = 0; tries < 12; tries++) {
+      const atStart = r() < 0.5;
+      const s = atStart ? r.range(24, 44) : seg.L - r.range(24, 44);
+      const side = r() < 0.5 ? -1 : 1;
+      const x = side * r.range(9, 22);
+      const f = site.at(s, x);
+      const sm = terrain.sample(f.px, f.pz, S);
+      // stand over shallow water just off the shore
+      if (!(sm.water > sm.y + 0.1 && sm.water < sm.y + 1.6)) continue;
+      // its open end looks along the lake, toward deeper water (away from the near junction)
+      const dirS = atStart ? 1 : -1;
+      const g = site.at(s + dirS * 6, x);
+      const yaw = Math.atan2(g.px - f.px, g.pz - f.pz);
+      let clash = false;
+      for (const t of site.taken) if (Math.hypot(t.x - f.px, t.z - f.pz) < 5 + Math.hypot(t.hx, t.hz)) clash = true;
+      if (clash) continue;
+      site.take(f.px, f.pz, yaw, 3.2, 4.2);
+      site.pad(f.px, f.pz, yaw, 3.0, 4.0, { margin: 0.4 });
+      P.items.push({ type: 'boathouse', x: f.px, z: f.pz, floorY: sm.water + 0.55, yaw, seed: r() });
+      break;
+    }
+  }
+  P.lake = true;
+}
+
+function planRidge(site, P, r, q) {
+  scatter(site, P, r, 'cairn', r.int(2, 5), 6.6, 26, { half: 0.9 });
+  stones(site, P, r, r.int(2, 4), 7, 40);
+  if (r() < 0.55) scatter(site, P, r, 'shrine', 1, 6.8, 9, { face: true, half: 1.0 });
+  if (r() < 0.4) scatter(site, P, r, 'bench', 1, 6.8, 9, { face: true, half: 1.0 });
+  fieldBounds(site, P, r, q, { runs: 1, walls: 1 });
+}
+
+// ------------------------------------------------------------------------------------------------ landmarks
+function landmarks(site, P, r, q) {
+  const z = site.seg.zone;
+  const seg = site.seg;
+  const [sA, sB] = span(seg, true);
+  if ((z === 'meadow' || z === 'ridge' || z === 'wheat') && r() < 0.14) {
+    // a ring of standing stones on a rise
+    for (let k = 0; k < 6; k++) {
+      const side = r() < 0.5 ? -1 : 1;
+      const s = r.range(sA, Math.max(sA + 1, sB));
+      const x = side * r.range(26, 55);
+      const f = site.at(s, x);
+      if (!site.fits(f.px, f.pz, 0, 8.5, 8.5, { gap: 1, r: 1 })) continue;
+      site.take(f.px, f.pz, 0, 9, 9);
+      site.pad(f.px, f.pz, 0, 7.6, 7.6, { margin: 0.5, clear: false, grow: 0.85 });
+      P.items.push({ type: 'circle', x: f.px, z: f.pz, seed: r() });
+      break;
+    }
+  }
+  if ((z === 'meadow' || z === 'orchard' || z === 'brook') && r() < 0.2) {
+    // a great old tree, a swing hanging from it
+    for (let k = 0; k < 6; k++) {
+      const side = r() < 0.5 ? -1 : 1;
+      const s = r.range(sA, Math.max(sA + 1, sB));
+      const x = side * r.range(12, 24);
+      const f = site.at(s, x);
+      if (!site.fits(f.px, f.pz, 0, 6, 6, { gap: 0.5, r: 0.5 })) continue;
+      site.take(f.px, f.pz, 0, 6.5, 6.5);
+      site.pad(f.px, f.pz, 0, 1.6, 1.6, { margin: 0.5 });
+      site.pad(f.px, f.pz, 0, 6.5, 6.5, { margin: 0.5, clear: false, grow: 0.9 });
+      P.items.push({ type: 'greattree', x: f.px, z: f.pz, seed: r(), swing: r() < 0.85 });
+      break;
+    }
+  }
+  if ((z === 'meadow' || z === 'wheat') && r() < 0.07) {
+    for (let k = 0; k < 5; k++) {
+      const side = r() < 0.5 ? -1 : 1;
+      const s = r.range(sA, Math.max(sA + 1, sB));
+      const x = side * r.range(18, 34);
+      const f = site.at(s, x);
+      const yaw = site.faceRoad(s, x);
+      const cx = f.px + Math.cos(yaw) * 2;
+      const cz = f.pz - Math.sin(yaw) * 2;
+      if (!site.fits(cx, cz, yaw, 6, 7.2, { gap: 0.6 })) continue;
+      const y = site.heightAt(f.px, f.pz) + 0.05;
+      site.take(cx, cz, yaw, 6.2, 7.4);
+      site.pad(cx, cz, yaw, 6.0, 7.2, { y, margin: 3.5 });
+      P.items.push({ type: 'chapel', x: f.px, y, z: f.pz, yaw, wall: WALLS[2], roof: ROOFS[0], seed: r() });
+      break;
+    }
+  }
+}
+
+const PLACES = { village: planVillage, meadow: planMeadow, orchard: planOrchard, brook: planBrook, wheat: planWheat, woods: planWoods, lake: planLake, ridge: planRidge };
+
+/** Decide everything that stands beside this stretch. */
+export function planStretch(ctx, seg, P, q) {
+  const site = new Site(ctx, seg);
+  const r = rng((ctx.terrain.seed * 2654435761 + seg.id * 97 + 13) >>> 0);
+  const fn = PLACES[seg.zone] || planMeadow;
+  fn(site, P, r, q);
+  landmarks(site, P, r, q);
+  P.feature = site.register();
+  P.gaps = site.gaps;
+  void waterStyle;
+}
+
+// ------------------------------------------------------------------------------------------------ building
+/** Write every planned item of a stretch. Yields between items. Returns nothing; chimney tops go into `tops`. */
+export function* buildItems(ctx, seg, P, b, ws, tops, ground, q) {
+  const detail = q.detail;
+  let k = 0;
+  for (const it of P.items) {
+    switch (it.type) {
+      case 'house': {
+        const res = house(b, it, detail);
+        if (it.smoke) for (const t of res.tops.slice(0, 1)) tops.push([t[0], t[1], t[2], 1, 1]);
+        break;
+      }
+      case 'chapel':
+        chapel(b, it, detail);
+        break;
+      case 'hut': {
+        const res = hut(b, it, detail);
+        for (const t of res.tops) tops.push([t[0], t[1], t[2], 0.9, 0.8]);
+        break;
+      }
+      case 'mill': {
+        const res = house(b, { x: it.x, y: it.y, z: it.z, yaw: it.yaw, w: it.w, d: it.d, storeys: 2, roof: 'side', wall: WALLS[1], roofC: ROOFS[3], door: DOORS[0], shutter: SHUTTERS[0], shutters: true, boxes: false, seed: it.seed }, detail);
+        for (const t of res.tops.slice(0, 1)) tops.push([t[0], t[1], t[2], 0.9, 1]);
+        const w = it.wheel;
+        // the axle runs across the brook (along n); the wheel's bottom goes with the flow
+        const yaw = Math.atan2(-w.nz, w.nx);
+        b.place(w.x, w.y, w.z, yaw).ground(-1e4).seedOf(it.seed);
+        const sgn = -Math.sin(yaw) * w.fx - Math.cos(yaw) * w.fz >= 0 ? 1 : -1;
+        T.waterWheel(b, w.R, 0.9, it.seed, sgn * 0.45);
+        // a stone pier under the axle's outer end
+        b.place(w.x, w.y, w.z, yaw).still();
+        b.paint(C.stone, 10, 0);
+        b.box(0.75, -w.R - 0.6, -0.45, 1.6, 0.0, 0.45, 4);
+        break;
+      }
+      case 'fountain': {
+        const pool = T.fountain(b, it.x, it.y, it.z, it.seed);
+        waterDisc(ws, pool.x, pool.y, pool.z, pool.r, 0.32);
+        break;
+      }
+      case 'yardwall':
+        T.yardWall(b, it.ax, it.az, it.bx, it.bz, it.y, it.h, { wall: it.wall, roof: it.roof, gate: it.gate, gateAt: it.gateAt, seed: it.seed });
+        break;
+      case 'laundry':
+        T.laundry(b, it.ax, ground(it.ax, it.az), it.az, it.bx, ground(it.bx, it.bz), it.bz, it.seed);
+        break;
+      case 'cat':
+        T.cat(b, it.x, it.y, it.z, it.yaw, it.seed);
+        break;
+      case 'bench':
+        T.bench(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'barrel':
+        T.barrel(b, it.x, ground(it.x, it.z), it.z, it.seed);
+        break;
+      case 'fence':
+        T.fence(b, it.pts, ground, it.seed);
+        break;
+      case 'drywall':
+        T.dryWall(b, it.pts, ground, it.seed);
+        break;
+      case 'sheep':
+        T.sheep(b, it.x, ground(it.x, it.z) - 0.02, it.z, it.yaw, it.seed, { scale: it.scale });
+        break;
+      case 'windmill':
+        T.windmill(b, it.x, it.y, it.z, it.yaw, it.seed, it.near ? {} : { h: 10 });
+        break;
+      case 'footbridge':
+        T.footbridge(b, it.ax, ground(it.ax, it.az), it.az, it.bx, ground(it.bx, it.bz), it.bz, it.seed);
+        break;
+      case 'scarecrow':
+        T.scarecrow(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'stook':
+        T.stook(b, it.x, ground(it.x, it.z), it.z, it.seed, detail);
+        break;
+      case 'haystack':
+        T.haystack(b, it.x, ground(it.x, it.z), it.z, it.seed);
+        break;
+      case 'ladder':
+        T.ladder(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'basket':
+        T.fruitBasket(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed, false);
+        break;
+      case 'crate':
+        T.fruitBasket(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed, true);
+        break;
+      case 'stump':
+        T.stump(b, it.x, ground(it.x, it.z), it.z, it.seed, it.axe);
+        break;
+      case 'woodpile':
+        T.woodpile(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'stone':
+        T.stone(b, it.x, ground(it.x, it.z), it.z, it.size, it.seed, { detail: it.size > 0.5 ? 1 : 0 });
+        break;
+      case 'cairn':
+        T.cairn(b, it.x, ground(it.x, it.z), it.z, it.seed);
+        break;
+      case 'shrine':
+        T.shrine(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'jetty':
+        T.jetty(b, it.ax, it.az, it.bx, it.bz, it.deckY, ground, it.seed);
+        break;
+      case 'boat':
+        T.boat(b, it.x, it.y, it.z, it.yaw, it.seed);
+        break;
+      case 'boathouse':
+        boathouse(b, it, it.floorY, detail);
+        break;
+      case 'circle': {
+        const r = rng(Math.floor(it.seed * 1e6) + 31);
+        const n = 9;
+        const R = 6.2;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + 0.14;
+          const rr = R + (r() - 0.5) * 0.8;
+          const x = it.x + Math.cos(a) * rr;
+          const z = it.z + Math.sin(a) * rr;
+          T.monolith(b, x, ground(x, z), z, 0.75 + 0.26 * r(), 2.3 + 1.0 * r(), -a + Math.PI / 2 + (r() - 0.5) * 0.3, 0.03 + 0.05 * r(), r());
+        }
+        T.monolith(b, it.x + 0.6, ground(it.x + 0.6, it.z - 0.4), it.z - 0.4, 1.5, 0.6, 0.6, 0, r());
+        break;
+      }
+      case 'greattree':
+        T.greatTree(b, it.x, ground(it.x, it.z) - 0.1, it.z, it.seed, { swing: it.swing });
+        break;
+      default:
+        break;
+    }
+    k++;
+    yield;
+  }
+  void k;
+  void C;
+}
