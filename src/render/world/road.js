@@ -163,7 +163,7 @@ export function createRoad(ctx) {
             const b = a + 1;
             const c = row * (cols + 1) + i;
             const d = c + 1;
-            idx.push(a, c, b, b, c, d);
+            idx.push(a, b, c, b, d, c); // counter-clockwise seen from above (front faces up)
           }
         }
       }
@@ -201,7 +201,7 @@ export function createRoad(ctx) {
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         const a = j * (n + 1) + i;
-        idx.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2);
+        idx.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); // front faces up
       }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
