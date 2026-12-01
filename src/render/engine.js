@@ -192,6 +192,8 @@ export function createEngine(THREE, opts) {
   caps = caps || probeGL(gl);
 
   let qname = pref;
+  // a platform may know what 'auto' means on its device (WeChat: from the device benchmark)
+  if (qname === 'auto' && platform && QUALITY[platform.autoQuality]) qname = platform.autoQuality;
   if (qname === 'auto') qname = tier === 'A' ? 'high' : mobile ? (caps.webgl2 ? 'medium' : 'low') : 'medium';
   const quality = { ...QUALITY[qname] };
   if (tier !== 'A') {

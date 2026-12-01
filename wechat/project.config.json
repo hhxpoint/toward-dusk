@@ -1,0 +1,30 @@
+{
+  "description": "一路向晚 · Toward Dusk — 微信小游戏。game.js 由 tools/build-wechat.mjs 生成（npm run build:wechat），src/ 与 README.md 不进包。",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "toward-dusk",
+  "setting": {
+    "es6": false,
+    "enhance": false,
+    "postcss": false,
+    "minified": true,
+    "uglifyFileName": false,
+    "urlCheck": true,
+    "compileHotReLoad": false,
+    "useCompilerPlugins": false,
+    "ignoreUploadUnusedFiles": true,
+    "bigPackageSizeSupport": false
+  },
+  "packOptions": {
+    "ignore": [
+      { "type": "folder", "value": "src" },
+      { "type": "file", "value": "README.md" }
+    ],
+    "include": []
+  },
+  "condition": {},
+  "editorSetting": {
+    "tabIndent": "insertSpaces",
+    "tabSize": 2
+  }
+}
