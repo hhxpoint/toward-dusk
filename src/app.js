@@ -127,12 +127,15 @@ export function createApp(platform) {
       if (booting) {
         // build the land around the start behind the title text, flat out
         bootT += dt;
+        // the sky's clouds and far country are painted once, a strip at a time, behind the loading screen
+        const sky = world.ctx.sky;
+        const skyDone = !sky || sky.pump(10);
         world.streamer.pump(params.fastboot ? 400 : 60);
         world.update(1 / 60);
         if (!compiled && world.streamer.settled(170)) {
           engine.compile(world.scene, world.camera);
           compiled = true;
-        } else if (compiled && world.streamer.settled(230)) {
+        } else if (compiled && skyDone && world.streamer.settled(230)) {
           world.clearWarm();
           finishBoot();
         }
