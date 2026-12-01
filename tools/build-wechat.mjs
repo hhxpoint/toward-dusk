@@ -34,12 +34,16 @@ fs.writeFileSync(
   path.join(out, 'game.json'),
   JSON.stringify({ deviceOrientation: 'portrait', showStatusBar: false, networkTimeout: { request: 10000 }, subpackages: [] }, null, 2),
 );
+// The mini-game's AppID: set WX_APPID to override (a CI run or a different account), otherwise the one this
+// project is registered under. `touristappid` only opens in the devtools and can never be uploaded.
+const appid = process.env.WX_APPID || 'wxf7cf657b669dbaa0';
+
 fs.writeFileSync(
   path.join(out, 'project.config.json'),
   JSON.stringify(
     {
       description: '一路向晚 · Toward Dusk — 手绘动画电影风格的跑酷，全部由代码画出',
-      appid: 'touristappid',
+      appid,
       projectname: 'toward-dusk',
       compileType: 'game',
       libVersion: '3.5.0',

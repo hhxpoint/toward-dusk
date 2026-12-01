@@ -12,7 +12,9 @@
     "build:wechat": "node tools/build-wechat.mjs",
     "test": "node --test",
     "shot": "node tools/shot.mjs",
-    "deploy": "node tools/deploy.mjs"
+    "deploy": "node tools/deploy.mjs",
+    "upload:wechat": "node tools/upload-wechat.mjs",
+    "preview:wechat": "node tools/upload-wechat.mjs --preview"
   },
   "dependencies": {
     "three": "0.162.0",
