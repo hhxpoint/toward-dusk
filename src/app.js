@@ -35,6 +35,8 @@ export function createApp(platform) {
   const world = createWorld({ THREE, engine, platform, game, onError });
   const ui = createUI({ THREE, engine, platform, game, world, save, onNewWorld: () => world.snap() });
   const audio = createAudio({ platform, game, save, world });
+  // WeChat (and anything else with a share surface): the menu and the postcard button use the same words
+  if (platform.onShare) platform.onShare(() => (ui.sharePayload ? ui.sharePayload() : null));
   game.events.on('*', (p, type) => {
     try {
       audio.onEvent(type, p);

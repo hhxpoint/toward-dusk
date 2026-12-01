@@ -33,6 +33,7 @@ export function createUI(ctx) {
   let S = 1;
   let last = '';
   let zoneCard = null;
+  let shareBtn = null;
   game.events.on('zone', (p) => {
     zoneCard = { zone: p.zone, t: 0 };
   });
@@ -57,6 +58,14 @@ export function createUI(ctx) {
       g.fillText('一路向晚', W / 2, H * 0.3);
       g.font = `400 ${Math.round(Math.min(W, H) * 0.032)}px ${serif}`;
       g.fillText(st === 'boot' ? '山谷正在画出来……' : '轻触开始 · 空格开始', W / 2, H * 0.78);
+      // arrived from a friend's postcard: say so, quietly
+      if (st === 'title' && platform.params && platform.params.from === 'share') {
+        const d = Number(platform.params.d) || 0;
+        const l = Number(platform.params.l) || 0;
+        g.font = `400 ${Math.round(Math.min(W, H) * 0.027)}px ${serif}`;
+        g.fillStyle = 'rgba(255, 250, 240, 0.86)';
+        g.fillText(d > 0 ? `朋友的明信片：走了 ${d} 米，点亮 ${l} 盏灯` : '朋友的明信片：来走一程', W / 2, H * 0.86);
+      }
     } else if (st === 'run' || st === 'intro' || st === 'pause' || st === 'ending') {
       g.textAlign = 'left';
       g.font = `500 ${Math.round(Math.min(W, H) * 0.05)}px ${serif}`;
@@ -89,7 +98,32 @@ export function createUI(ctx) {
       g.fillText(`${ZONES[res.zone] ? ZONES[res.zone].name : ''} · ${hl.name} ${hl.clock}`, W / 2, H * 0.34);
       g.font = `400 ${Math.round(Math.min(W, H) * 0.036)}px ${serif}`;
       g.fillText(`走了 ${res.dist} 米 · 拾光 ${res.light} · 点灯 ${res.lit} 盏${res.newBest ? ' · 新纪录' : ''}`, W / 2, H * 0.46);
-      g.fillText('轻触再走一程', W / 2, H * 0.7);
+      g.fillText('轻触再走一程', W / 2, H * 0.66);
+      // a postcard for a friend, where the platform can share (WeChat)
+      shareBtn = null;
+      if (platform.share) {
+        const bw = Math.min(W * 0.62, Math.min(W, H) * 0.62);
+        const bh = Math.min(W, H) * 0.085;
+        const bx = W / 2 - bw / 2;
+        const by = H * 0.76;
+        g.fillStyle = 'rgba(255, 250, 240, 0.14)';
+        g.strokeStyle = 'rgba(255, 250, 240, 0.7)';
+        g.lineWidth = Math.max(1, Math.min(W, H) * 0.003);
+        const r = bh / 2;
+        g.beginPath();
+        g.moveTo(bx + r, by);
+        g.arcTo(bx + bw, by, bx + bw, by + bh, r);
+        g.arcTo(bx + bw, by + bh, bx, by + bh, r);
+        g.arcTo(bx, by + bh, bx, by, r);
+        g.arcTo(bx, by, bx + bw, by, r);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.fillStyle = 'rgba(255, 250, 240, 0.96)';
+        g.font = `400 ${Math.round(Math.min(W, H) * 0.032)}px ${serif}`;
+        g.fillText('寄一张明信片给朋友', W / 2, by + bh / 2);
+        shareBtn = { x: bx, y: by, w: bw, h: bh };
+      }
     }
     tex.needsUpdate = true;
   }
@@ -109,8 +143,19 @@ export function createUI(ctx) {
       if (zoneCard) zoneCard.t += dt;
       draw();
     },
-    handle(action) {
+    handle(action, info) {
       const st = game.state;
+      const tap = action === 'tap' || action === 'confirm';
+      // the postcard button comes before "one more run": it sits below and must not be swallowed by it
+      if (st === 'over' && tap && shareBtn && info && typeof info.x === 'number') {
+        const inX = info.x >= shareBtn.x && info.x <= shareBtn.x + shareBtn.w;
+        const inY = info.y >= shareBtn.y - shareBtn.h && info.y <= shareBtn.y + shareBtn.h * 1.4;
+        if (inX && inY) {
+          const res = game.result;
+          if (res && platform.share) platform.share(sharePayload(res));
+          return true;
+        }
+      }
       if (st === 'title' && (action === 'tap' || action === 'confirm' || action === 'up')) {
         game.start();
         return true;
@@ -125,6 +170,19 @@ export function createUI(ctx) {
         return true;
       }
       return false;
+    },
+
+    /** What a share says: the run's own numbers when there is a result, the promise when there is not. */
+    sharePayload(res) {
+      const r = res || game.result;
+      if (r && r.dist > 20) {
+        const hl = hourLabel(r.hour);
+        return {
+          title: `我走到${hl.name}，点亮了 ${r.lit} 盏灯 · 一路向晚`,
+          query: `from=share&d=${Math.round(r.dist)}&l=${r.lit}`,
+        };
+      }
+      return { title: '拾光点灯，天就跟着晚下来 · 一路向晚', query: 'from=share' };
     },
   };
 }
