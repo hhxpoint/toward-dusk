@@ -324,12 +324,12 @@ vec3 skyAt(vec3 d) {
   col = mix(col, uZenith, smoothstep(0.18, 0.85, h));
   float sd = max(dot(d, uTrueSunDir), 0.0);
   col += uGlow * (pow(sd, 6.0) * 0.06 + pow(sd, 50.0) * 0.28) * (0.3 + 0.7 * uSunUp);
-  // heaped clouds as a painter puts them in a reflection: the shapes only, soft
-  vec2 q = d.xz / (d.y + 0.2) * 0.16 + uWindScroll / 2048.0;
-  float c = noiseAt(q * 0.5).b * 0.62 + noiseAt(q * 1.3 + 0.31).a * 0.38;
-  float a = smoothstep(0.52, 0.7, c) * smoothstep(0.04, 0.35, d.y);
-  vec3 cl = mix(uCloudShadeC, mix(uCloudMid, uCloudLit, smoothstep(0.6, 0.78, c)), smoothstep(0.5, 0.62, c));
-  col = mix(col, cl, a * 0.7);
+  // heaped clouds as a painter puts them in a reflection: the shapes only, soft, lit on top
+  vec2 q = d.xz / (d.y + 0.22) * 0.11 + uWindScroll / 2048.0;
+  float c = noiseAt(q * 0.5).b * 0.6 + noiseAt(q * 1.4 + 0.31).a * 0.4;
+  float a = smoothstep(0.47, 0.6, c) * smoothstep(0.04, 0.3, d.y);
+  vec3 cl = mix(uCloudShadeC, mix(uCloudMid, uCloudLit, smoothstep(0.54, 0.7, c)), smoothstep(0.46, 0.56, c));
+  col = mix(col, cl, a * 0.8);
   // a few stars at night
   vec2 sq = d.xz / (d.y + 0.05) * 40.0;
   vec4 sh = hash42(floor(sq) + 7.1);
@@ -386,20 +386,25 @@ void main() {
   float shade = cloudAt(vWorld.xz, xz);
   vec3 bed = mix(vec3(0.16, 0.22, 0.14), vec3(0.015, 0.065, 0.07), smoothstep(0.0, 1.4, depth)) * (uSkyColor + uSunColor * 0.3 * shade);
   vec3 col = mix(bed, mirror, clamp(fres * 1.15 + 0.24, 0.0, 1.0));
-  // the sun on it in sparks, and a sheen toward a low sun; by night the same light is the moon's
+  // on still water, the gusts darken it in passing patches (cat's paws)
+  col *= 1.0 - 0.13 * smoothstep(0.5, 0.85, gust) * (1.0 - flowing) * (1.0 - 0.6 * uNight);
+  // the sun on it in sparks, and a sheen toward a low sun; by night the same key light is the moon's
   float g = max(dot(R, uSunDir), 0.0);
-  col += uSunColor * (pow(g, 420.0) * 2.6 + pow(g, 36.0) * 0.07 * (1.0 - uNight)) * shade;
+  col += uSunColor * (pow(g, 420.0) * 2.6 * (1.0 - 0.8 * uNight) + pow(g, 36.0) * 0.07 * (1.0 - uNight)) * shade;
   float sparkle = smoothstep(0.72, 0.9, noiseAt(xz / 1.0 + vec2(uTime * 0.07, -uTime * 0.05)).r + rip.x * 9.0);
   col += uSunColor * sparkle * pow(g, 14.0) * 0.6 * shade * (1.0 - uNight);
-  // the moon's path: broken light on the water under the moon
+  // the moon's path: a column of broken light on the water under the moon (round dabs in the world: far off,
+  // foreshortened, they lie down into strokes)
   vec2 tf = vWorld.xz - uCamPos.xz;
-  vec2 fd = tf / max(length(tf), 1e-3);
+  float tl = max(length(tf), 1e-3);
+  vec2 fd = tf / tl;
   vec2 mAz = normalize(uMoonDir.xz);
   float along = dot(fd, mAz);
   float off = length(fd - mAz * along);
-  float path = (1.0 - smoothstep(0.0, 0.045 + 0.08 * smoothstep(40.0, 4.0, dist), off)) * step(0.0, along);
-  float dash = smoothstep(0.55, 0.85, noiseAt(vec2(xz.x * 0.35, xz.y * 1.6) / 2.0 + vec2(0.0, uTime * 0.04)).r + rip.y * 8.0);
-  col += vec3(0.95, 0.93, 0.85) * path * dash * uMoonUp * 0.85;
+  float width = 0.03 + 0.05 * smoothstep(40.0, 4.0, tl);
+  float path = (1.0 - smoothstep(width * 0.35, width, off + r1.y * 0.012)) * smoothstep(0.0, 0.3, along);
+  float dab = smoothstep(0.52, 0.74, noiseAt(xz / 1.4 + vec2(uTime * 0.035, -uTime * 0.02)).r + rip.y * 6.0);
+  col += vec3(0.95, 0.93, 0.84) * path * (0.16 + 0.9 * dab) * uMoonUp * (1.0 - 0.6 * flowing);
   // warm lanterns, and the one at his hip, drawn down the water in long broken streaks
   vec3 toP = vWorld - uCamPos;
   vec2 bp = toP.xz / max(length(toP.xz), 1e-3);

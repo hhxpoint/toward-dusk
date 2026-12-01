@@ -598,8 +598,9 @@ export class Builder {
 
   /**
    * Revolve a profile [[r, y], ...] (bottom to top) about local y. Smooth normals; up = y fraction, run = round, v = y.
+   * jag(i, j): an optional radius factor for column i of ring j (a ragged rim).
    */
-  lathe(profile, seg = 10, a0 = 0) {
+  lathe(profile, seg = 10, a0 = 0, jag = null) {
     const m = profile.length;
     this.room((seg + 1) * m, seg * (m - 1) * 6);
     const base = this.n;
@@ -621,7 +622,8 @@ export class Builder {
         const a = a0 + (i / seg) * TAU;
         const cs = Math.cos(a);
         const sn = Math.sin(a);
-        this.vert(cs * r, y, sn * r, cs * nr, ny, sn * nr, (y - y0) / (y1 - y0 || 1), (i / seg) * TAU * Math.max(r, 0.05), y - y0);
+        const rr = jag ? r * jag(i, j) : r;
+        this.vert(cs * rr, y, sn * rr, cs * nr, ny, sn * nr, (y - y0) / (y1 - y0 || 1), (i / seg) * TAU * Math.max(r, 0.05), y - y0);
       }
     }
     for (let j = 0; j < m - 1; j++)

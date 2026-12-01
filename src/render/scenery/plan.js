@@ -187,47 +187,6 @@ function* planVillage(site, P, r, q) {
 }
 
 // ------------------------------------------------------------------------------------------------ fields
-/** Fence (or wall) runs along the road and away from it up the land. */
-function* fieldBounds(site, P, r, q, o) {
-  const seg = site.seg;
-  const [sA, sB] = span(seg);
-  const runs = Math.round((o.runs || 2) * (0.6 + 0.4 * q.detail));
-  for (let k = 0; k < runs; k++) {
-    if (site.clock.over()) {
-      yield;
-      site.clock.start();
-    }
-    const side = r() < 0.5 ? -1 : 1;
-    const wall = r() < (o.walls ?? 0.4);
-    const x = side * (wall ? r.range(9, 15) : r.range(7.4, 10));
-    const len = r.range(24, 64);
-    const s0 = r.range(sA, Math.max(sA + 1, sB - len));
-    const pts = [];
-    for (let s = s0; s <= s0 + len; s += 4) {
-      const f = site.at(s, x);
-      if (site.nearGap(s, 5) || !site.freeAt(f.px, f.pz, 0.4)) {
-        if (pts.length > 2) break;
-        pts.length = 0;
-        continue;
-      }
-      pts.push([f.px, f.pz]);
-    }
-    // and turning away from the road at its end, up the field
-    if (pts.length > 3 && r() < 0.6) {
-      const sEnd = s0 + (pts.length - 1) * 4;
-      const out = r.range(12, 40);
-      for (let d = 4; d <= out; d += 4) {
-        const f = site.at(sEnd, x + side * d);
-        if (!site.freeAt(f.px, f.pz, 0.4)) break;
-        pts.push([f.px, f.pz]);
-      }
-    }
-    if (pts.length < 3) continue;
-    if (!claimLine(site, pts, wall ? 0.45 : 0.25)) continue;
-    P.items.push({ type: wall ? 'drywall' : 'fence', pts, seed: r() });
-  }
-}
-
 /** Take a polyline's footprint (if nothing of ours is in the way) and pad it. */
 function claimLine(site, pts, half) {
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -260,37 +219,6 @@ function claimLine(site, pts, half) {
   return true;
 }
 
-function* flock(site, P, r, q, o = {}) {
-  const seg = site.seg;
-  const [sA, sB] = span(seg);
-  const flocks = o.flocks ?? r.int(1, 2);
-  for (let k = 0; k < flocks; k++) {
-    const side = r() < 0.5 ? -1 : 1;
-    const sc = r.range(sA + 5, sB - 5);
-    const xc = side * r.range(o.near || 13, o.far || 40);
-    const c = site.at(sc, xc);
-    const n = Math.round(r.int(3, 8) * (0.5 + 0.5 * q.detail));
-    for (let i = 0; i < n; i++) {
-      for (let tries = 0; tries < 6; tries++) {
-        if (site.clock.over()) {
-          yield;
-          site.clock.start();
-        }
-        const a = r() * TAU;
-        const d = Math.sqrt(r()) * 7;
-        const x = c.px + Math.cos(a) * d;
-        const z = c.pz + Math.sin(a) * d;
-        const yaw = r() * TAU;
-        if (!site.fits(x, z, yaw, 0.45, 0.8, { gap: 0.25, r: 0.3 })) continue;
-        site.take(x, z, yaw, 0.45, 0.8);
-        site.pad(x, z, yaw, 0.4, 0.75, { clear: false, grow: 0.55, margin: 0.2 });
-        P.items.push({ type: 'sheep', x, z, yaw, seed: r(), scale: r() < 0.2 ? 0.66 : 0.95 + r() * 0.12 });
-        break;
-      }
-    }
-  }
-}
-
 /** A windmill: far out on high ground, or near the road among the wheat. */
 function* windmillSpot(site, P, r, near) {
   const seg = site.seg;
@@ -317,83 +245,244 @@ function* windmillSpot(site, P, r, near) {
   P.items.push({ type: 'windmill', x: best.px, y: best.y, z: best.pz, yaw: yaw + (r() - 0.5) * 0.5, seed: r(), near });
 }
 
-function* scatter(site, P, r, type, n, near, far, o = {}) {
-  const seg = site.seg;
-  const [sA, sB] = span(seg);
-  let placed = 0;
-  for (let k = 0; k < n * 4 && placed < n; k++) {
-    if (site.clock.over()) {
-      yield;
-      site.clock.start();
+// ------------------------------------------------------------------------------------------------ per place
+// Each side of the road is walked from one end to the other, putting something down every so often from the
+// place's own menu (weights), so the roadside is lived-in all along rather than in lumps. The rarer, bigger things
+// (a windmill, a mill, a hut, a boathouse) are placed first.
+
+const pickW = (r, menu) => {
+  let total = 0;
+  for (const m of menu) total += m[0];
+  let x = r() * total;
+  for (const m of menu) if ((x -= m[0]) <= 0) return m[1];
+  return menu[menu.length - 1][1];
+};
+
+function* walkSides(site, P, r, q, menu, gap = [10, 26]) {
+  const [sA, sB] = span(site.seg);
+  for (const side of [-1, 1]) {
+    let s = sA + r.range(0, gap[0]);
+    while (s < sB - 2) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const fn = pickW(r, menu);
+      const used = yield* fn(site, P, r, q, side, s, sB);
+      s += Math.max(4, used || 0) + r.range(gap[0], gap[1]) / (0.55 + 0.45 * q.detail);
     }
-    const side = r() < 0.5 ? -1 : 1;
-    const s = r.range(sA, sB);
-    const x = side * r.range(near, far);
-    const f = site.at(s, x);
-    const yaw = o.face ? site.faceRoad(s, x) + (r() - 0.5) * 0.6 : r() * TAU;
-    const hs = o.half || 0.6;
-    if (site.nearGap(s, 3) || !site.fits(f.px, f.pz, yaw, hs, hs, { gap: 0.3, r: 0.3 })) continue;
-    site.take(f.px, f.pz, yaw, hs, hs);
-    if (o.pad !== false) site.pad(f.px, f.pz, yaw, hs * 0.8, hs * 0.8, { margin: 0.3, clear: o.clear ?? true });
-    P.items.push({ type, x: f.px, z: f.pz, yaw, seed: r(), ...(o.extra ? o.extra(r) : null) });
-    placed++;
   }
-  return placed;
 }
 
-/** Stones lying about in loose groups (healing's: one or two big ones to a group, the rest small). */
-function* stones(site, P, r, groups, near, far) {
-  const seg = site.seg;
-  const [sA, sB] = span(seg);
-  for (let g = 0; g < groups; g++) {
-    if (site.clock.over()) {
-      yield;
-      site.clock.start();
+/** A run of fence (or dry-stone wall) beside the road from s, sometimes turning away from it up the field. */
+function* runAt(site, P, r, q, side, s0, sB, wall) {
+  const x = side * (wall ? r.range(9, 14) : r.range(7.4, 9.6));
+  const len = Math.min(sB - s0, r.range(18, wall ? 54 : 42));
+  if (len < 10) return 0;
+  const pts = [];
+  for (let s = s0; s <= s0 + len + 0.01; s += 4) {
+    const f = site.at(s, x);
+    if (site.nearGap(s, 5) || !site.freeAt(f.px, f.pz, 0.4)) {
+      if (pts.length > 2) break;
+      pts.length = 0;
+      continue;
     }
-    const side = r() < 0.5 ? -1 : 1;
-    const c = site.at(r.range(sA, sB), side * r.range(near, far));
-    const n = r.int(2, 6);
-    const spread = r.range(2, 5);
-    for (let i = 0; i < n; i++) {
+    pts.push([f.px, f.pz]);
+  }
+  if (pts.length > 3 && r() < 0.55) {
+    const sEnd = s0 + (pts.length - 1) * 4;
+    const out = r.range(10, 34);
+    for (let d = 4; d <= out; d += 4) {
+      const f = site.at(sEnd, x + side * d);
+      if (!site.freeAt(f.px, f.pz, 0.4)) break;
+      pts.push([f.px, f.pz]);
+    }
+  }
+  if (pts.length < 3 || !claimLine(site, pts, wall ? 0.45 : 0.25)) return 0;
+  P.items.push({ type: wall ? 'drywall' : 'fence', pts, seed: r() });
+  yield;
+  return len;
+}
+const fenceAt = (site, P, r, q, side, s, sB) => runAt(site, P, r, q, side, s, sB, false);
+const wallAt = (site, P, r, q, side, s, sB) => runAt(site, P, r, q, side, s, sB, true);
+
+/** Put one thing of `type` near (s, x); returns true when it found room. */
+function putAt(site, P, r, type, s, x, half, o = {}) {
+  for (let k = 0; k < 4; k++) {
+    const ss = s + (k ? r.range(-3, 3) : 0);
+    const xx = x + (k ? r.range(-1.5, 1.5) * Math.sign(x) : 0);
+    if (Math.abs(xx) < EDGE + 3 + half * 0.5 - (o.near ? 1.0 : 0)) continue;
+    const f = site.at(ss, xx);
+    const yaw = o.face ? site.faceRoad(ss, xx) + (r() - 0.5) * (o.turn ?? 0.5) : r() * TAU;
+    if (site.nearGap(ss, 3) || !site.fits(f.px, f.pz, yaw, half, half, { gap: 0.25, r: 0.3 })) continue;
+    site.take(f.px, f.pz, yaw, half, half);
+    if (o.pad !== false) site.pad(f.px, f.pz, yaw, half * 0.8, half * 0.8, { margin: 0.3, clear: o.clear ?? true, grow: o.grow ?? 1 });
+    P.items.push({ type, x: f.px, z: f.pz, yaw, seed: r(), ...(o.extra || null) });
+    return true;
+  }
+  return false;
+}
+
+function* flockAt(site, P, r, q, side, s) {
+  const c = site.at(s + 6, side * r.range(11, 32));
+  const n = Math.round(r.int(3, 7) * (0.55 + 0.45 * q.detail));
+  for (let i = 0; i < n; i++) {
+    for (let tries = 0; tries < 5; tries++) {
       const a = r() * TAU;
-      const d = spread * Math.sqrt(r());
+      const d = Math.sqrt(r()) * 6.5;
       const x = c.px + Math.cos(a) * d;
       const z = c.pz + Math.sin(a) * d;
-      const size = i < 2 ? r.range(0.5, 1.2) : r.range(0.18, 0.45);
-      if (!site.fits(x, z, 0, size, size, { gap: 0.1, r: 0.2 })) continue;
-      site.take(x, z, 0, size, size);
-      site.pad(x, z, 0, size * 0.8, size * 0.8, { margin: 0.2 });
-      P.items.push({ type: 'stone', x, z, size, seed: r() });
+      const yaw = r() * TAU;
+      if (!site.fits(x, z, yaw, 0.45, 0.8, { gap: 0.25, r: 0.3 })) continue;
+      site.take(x, z, yaw, 0.45, 0.8);
+      site.pad(x, z, yaw, 0.4, 0.75, { clear: false, grow: 0.55, margin: 0.2 });
+      P.items.push({ type: 'sheep', x, z, yaw, seed: r(), scale: r() < 0.22 ? 0.66 : 0.95 + r() * 0.12 });
+      break;
     }
   }
+  yield;
+  return 12;
 }
 
-// ------------------------------------------------------------------------------------------------ per place
+function* stonesAt(site, P, r, q, side, s) {
+  const c = site.at(s, side * r.range(7.5, 22));
+  const n = r.int(2, 5);
+  const spread = r.range(1.5, 4);
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU;
+    const d = spread * Math.sqrt(r());
+    const x = c.px + Math.cos(a) * d;
+    const z = c.pz + Math.sin(a) * d;
+    const size = i < 2 ? r.range(0.45, 1.1) : r.range(0.16, 0.4);
+    if (!site.fits(x, z, 0, size, size, { gap: 0.1, r: 0.2 })) continue;
+    site.take(x, z, 0, size, size);
+    site.pad(x, z, 0, size * 0.8, size * 0.8, { margin: 0.2 });
+    P.items.push({ type: 'stone', x, z, size, seed: r() });
+  }
+  yield;
+  return 6;
+}
+
+function* benchAt(site, P, r, q, side, s) {
+  putAt(site, P, r, 'bench', s, side * r.range(6.7, 7.6), 1.0, { face: true, turn: 0.2, near: true });
+  yield;
+  return 3;
+}
+
+function* stookFieldAt(site, P, r, q, side, s0, sB) {
+  const len = Math.min(sB - s0, r.range(14, 26));
+  if (len < 8) return 0;
+  P.stooks = P.stooks || 0;
+  if (P.stooks > 34 * q.detail) return 0;
+  const rows = r.int(2, 3);
+  const x0 = r.range(7.6, 10);
+  for (let j = 0; j < rows; j++) {
+    const x = side * (x0 + j * 4.4 + r() * 0.6);
+    for (let s = s0; s < s0 + len; s += 3.5 + r() * 0.9) {
+      const f = site.at(s, x + (r() - 0.5) * 0.6);
+      if (!site.fits(f.px, f.pz, 0, 0.6, 0.6, { gap: 0.2, r: 0.3 })) continue;
+      site.take(f.px, f.pz, 0, 0.6, 0.6);
+      site.pad(f.px, f.pz, 0, 0.5, 0.5, { margin: 0.2 });
+      P.items.push({ type: 'stook', x: f.px, z: f.pz, seed: r() });
+      P.stooks++;
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+    }
+  }
+  return len;
+}
+
+function* oneAt(site, P, r, q, side, s, type, x0, x1, half, o) {
+  putAt(site, P, r, type, s, side * r.range(x0, x1), half, o);
+  yield;
+  return half * 2;
+}
+const scarecrowAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'scarecrow', 8, 18, 0.9, { face: true });
+const haystackAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'haystack', 12, 28, 2.2, {});
+const ladderAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'ladder', 7.5, 14, 1.0, {});
+const cairnAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'cairn', 6.8, 16, 0.9, {});
+const woodpileAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'woodpile', 7.2, 10, 1.9, { face: true, turn: 0.3 });
+const logAt = (site, P, r, q, side, s) => oneAt(site, P, r, q, side, s, 'log', 7.5, 16, 2.2, {});
+
+function* harvestAt(site, P, r, q, side, s) {
+  // a few baskets and crates of fruit set down together, a ladder standing by
+  const x = side * r.range(7, 11);
+  const n = r.int(2, 4);
+  for (let i = 0; i < n; i++) putAt(site, P, r, r() < 0.55 ? 'basket' : 'crate', s + i * 0.9 + r() * 0.4, x + side * r.range(-0.6, 0.8), 0.42, {});
+  if (r() < 0.5) putAt(site, P, r, 'ladder', s + n * 0.9 + 1.5, x + side * 1.5, 1.0, {});
+  yield;
+  return n + 3;
+}
+
+function* stumpsAt(site, P, r, q, side, s) {
+  const n = r.int(2, 4);
+  for (let i = 0; i < n; i++) putAt(site, P, r, 'stump', s + r.range(0, 6), side * r.range(6.8, 15), 0.6, {});
+  yield;
+  return 6;
+}
+
 function* planMeadow(site, P, r, q) {
-  yield* fieldBounds(site, P, r, q, { runs: 3, walls: 0.45 });
-  yield* flock(site, P, r, q, { flocks: r.int(1, 2) });
-  if (r() < 0.4) yield* windmillSpot(site, P, r, false);
-  yield* stones(site, P, r, r.int(1, 3), 8, 40);
+  if (r() < 0.45) yield* windmillSpot(site, P, r, false);
+  yield* walkSides(site, P, r, q, [[3, fenceAt], [2, wallAt], [2.2, flockAt], [1.6, stonesAt], [0.35, benchAt], [0.3, haystackAt]], [8, 24]);
 }
 
 function* planOrchard(site, P, r, q) {
-  yield* fieldBounds(site, P, r, q, { runs: 1, walls: 0.2 });
-  yield* scatter(site, P, r, 'ladder', r.int(2, 4), 7, 18);
-  yield* scatter(site, P, r, 'basket', r.int(3, 6), 6.6, 14, { half: 0.4 });
-  yield* scatter(site, P, r, 'crate', r.int(2, 4), 6.6, 14, { half: 0.45 });
-  if (r() < 0.5) yield* scatter(site, P, r, 'bench', 1, 7, 10, { face: true, half: 1.0 });
+  yield* walkSides(site, P, r, q, [[2.5, harvestAt], [1.6, ladderAt], [1.4, fenceAt], [0.4, benchAt], [0.5, wallAt]], [10, 24]);
 }
 
 function* planBrook(site, P, r, q) {
-  yield* fieldBounds(site, P, r, q, { runs: 2, walls: 0.35 });
-  if (r() < 0.6) yield* flock(site, P, r, q, { flocks: 1 });
-  yield* stones(site, P, r, r.int(1, 3), 7, 30);
   const brooks = P.brooks.filter((b) => b.style === 'brook');
-  if (!brooks.length) return;
-  // a mill with a water wheel on one brook, a footbridge over another (or the same, further along)
-  const mb = r.pick(brooks);
-  yield* millOn(site, P, r, mb);
-  yield* footbridgeOn(site, P, r, r.pick(brooks));
+  if (brooks.length) {
+    // a mill with a water wheel on one brook, a footbridge over another (or the same, further along)
+    yield* millOn(site, P, r, r.pick(brooks));
+    yield* footbridgeOn(site, P, r, r.pick(brooks));
+  }
+  yield* walkSides(site, P, r, q, [[2, wallAt], [1.4, fenceAt], [1.6, flockAt], [2, stonesAt], [0.3, benchAt]], [10, 28]);
+}
+
+function* planWheat(site, P, r, q) {
+  if (r() < 0.85) yield* windmillSpot(site, P, r, true);
+  yield* walkSides(site, P, r, q, [[2.4, stookFieldAt], [1.6, scarecrowAt], [1.2, haystackAt], [1.0, fenceAt]], [8, 24]);
+}
+
+function* planWoods(site, P, r, q) {
+  if (r() < 0.75) {
+    const seg = site.seg;
+    const [sA, sB] = span(seg);
+    for (let k = 0; k < 8; k++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const side = r() < 0.5 ? -1 : 1;
+      const s = r.range(sA + 6, sB - 6);
+      const x = side * r.range(10, 15);
+      const f = site.at(s, x);
+      const yaw = site.faceRoad(s, x) + (r() - 0.5) * 0.4;
+      if (site.nearGap(s, 6) || !site.fits(f.px, f.pz, yaw, 3.2, 2.7, { gap: 0.6 })) continue;
+      const y = site.heightAt(f.px, f.pz) + 0.05;
+      site.take(f.px, f.pz, yaw, 3.6, 3.1);
+      site.pad(f.px, f.pz, yaw, 3.0, 2.6, { y, margin: 2.5 });
+      P.items.push({ type: 'hut', x: f.px, y, z: f.pz, yaw, seed: r() });
+      // the chopping block by its door, a woodpile along its side
+      putAt(site, P, r, 'stump', s + 2.6, x - Math.sign(x) * 3.4, 0.5, { extra: { axe: true } });
+      putAt(site, P, r, 'woodpile', s - 4.4, x, 1.9, { face: true, turn: 0.2 });
+      break;
+    }
+  }
+  yield* walkSides(site, P, r, q, [[3, stumpsAt], [1.5, woodpileAt], [1.6, logAt], [1.2, stonesAt]], [8, 22]);
+}
+
+function* planRidge(site, P, r, q) {
+  if (r() < 0.7) {
+    const [sA, sB] = span(site.seg);
+    const side = r() < 0.5 ? -1 : 1;
+    putAt(site, P, r, 'shrine', r.range(sA + 10, sB - 10), side * r.range(6.9, 8.5), 1.0, { face: true, turn: 0.15, near: true });
+    yield;
+  }
+  yield* walkSides(site, P, r, q, [[2.4, cairnAt], [2.6, stonesAt], [1.2, wallAt], [0.5, benchAt]], [8, 24]);
 }
 
 /** Along a brook's course: the point at lateral distance t (index space), its frame. */
@@ -462,68 +551,6 @@ function* footbridgeOn(site, P, r, br) {
     P.items.push({ type: 'footbridge', ax, az, bx, bz, seed: r() });
     return;
   }
-}
-
-function* planWheat(site, P, r, q) {
-  if (r() < 0.75) yield* windmillSpot(site, P, r, true);
-  yield* scatter(site, P, r, 'scarecrow', r.int(1, 3), 9, 30, { face: true, half: 0.9 });
-  // stooks in rows across a cut field
-  const seg = site.seg;
-  const [sA, sB] = span(seg);
-  const fields = r.int(1, 2);
-  for (let k = 0; k < fields; k++) {
-    const side = r() < 0.5 ? -1 : 1;
-    const s0 = r.range(sA, Math.max(sA + 1, sB - 30));
-    const rows = r.int(2, 4);
-    for (let j = 0; j < rows; j++) {
-      if (site.clock.over()) {
-        yield;
-        site.clock.start();
-      }
-      const x = side * (9 + j * 4.5 + r() * 0.8);
-      for (let s = s0; s < Math.min(sB, s0 + r.range(14, 32)); s += 3.6 + r() * 0.8) {
-        const f = site.at(s, x + (r() - 0.5) * 0.6);
-        if (!site.fits(f.px, f.pz, 0, 0.6, 0.6, { gap: 0.2, r: 0.3 })) continue;
-        site.take(f.px, f.pz, 0, 0.6, 0.6);
-        site.pad(f.px, f.pz, 0, 0.5, 0.5, { margin: 0.2 });
-        P.items.push({ type: 'stook', x: f.px, z: f.pz, seed: r() });
-      }
-    }
-  }
-  if (r() < 0.6) yield* scatter(site, P, r, 'haystack', r.int(1, 2), 22, 50, { half: 2.2 });
-}
-
-function* planWoods(site, P, r, q) {
-  yield* scatter(site, P, r, 'stump', r.int(4, 9), 6.4, 20, { half: 0.6 });
-  yield* scatter(site, P, r, 'woodpile', r.int(1, 2), 7, 14, { face: true, half: 1.9 });
-  if (r() < 0.6) {
-    const seg = site.seg;
-    const [sA, sB] = span(seg);
-    for (let k = 0; k < 6; k++) {
-      const side = r() < 0.5 ? -1 : 1;
-      const s = r.range(sA + 6, sB - 6);
-      if (site.clock.over()) {
-        yield;
-        site.clock.start();
-      }
-      const x = side * r.range(10, 16);
-      const f = site.at(s, x);
-      const yaw = site.faceRoad(s, x) + (r() - 0.5) * 0.4;
-      if (site.nearGap(s, 6) || !site.fits(f.px, f.pz, yaw, 3.2, 2.7, { gap: 0.6 })) continue;
-      const y = site.heightAt(f.px, f.pz) + 0.05;
-      site.take(f.px, f.pz, yaw, 3.6, 3.1);
-      site.pad(f.px, f.pz, yaw, 3.0, 2.6, { y, margin: 2.5 });
-      P.items.push({ type: 'hut', x: f.px, y, z: f.pz, yaw, seed: r() });
-      // the chopping block by its door
-      const cb = site.at(s + 2.5, x - Math.sign(x) * 3.2);
-      if (site.fits(cb.px, cb.pz, 0, 0.5, 0.5, { gap: 0.1, r: 0.2 })) {
-        site.take(cb.px, cb.pz, 0, 0.5, 0.5);
-        P.items.push({ type: 'stump', x: cb.px, z: cb.pz, seed: r(), axe: true });
-      }
-      break;
-    }
-  }
-  yield* stones(site, P, r, r.int(1, 2), 7, 25);
 }
 
 function* planLake(site, P, r, q) {
@@ -597,14 +624,6 @@ function* planLake(site, P, r, q) {
     }
   }
   P.lake = true;
-}
-
-function* planRidge(site, P, r, q) {
-  yield* scatter(site, P, r, 'cairn', r.int(2, 5), 6.6, 26, { half: 0.9 });
-  yield* stones(site, P, r, r.int(2, 4), 7, 40);
-  if (r() < 0.55) yield* scatter(site, P, r, 'shrine', 1, 6.8, 9, { face: true, half: 1.0 });
-  if (r() < 0.4) yield* scatter(site, P, r, 'bench', 1, 6.8, 9, { face: true, half: 1.0 });
-  yield* fieldBounds(site, P, r, q, { runs: 1, walls: 1 });
 }
 
 // ------------------------------------------------------------------------------------------------ landmarks
@@ -810,6 +829,9 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
         break;
       case 'woodpile':
         T.woodpile(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
+        break;
+      case 'log':
+        T.fallenLog(b, it.x, ground(it.x, it.z), it.z, it.yaw, it.seed);
         break;
       case 'stone':
         T.stone(b, it.x, ground(it.x, it.z), it.z, it.size, it.seed, { detail: it.size > 0.5 ? 1 : 0 });

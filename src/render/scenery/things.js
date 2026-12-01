@@ -470,17 +470,24 @@ export function scarecrow(b, x, y, z, yaw, seed) {
 }
 
 /** A stook: sheaves of wheat stood together, heads up, tied at the waist. */
-export function stook(b, x, y, z, seed) {
+export function stook(b, x, y, z, seed, detail = 1) {
   const r = rng(Math.floor(seed * 1e6) + 16);
   b.place(x, y, z, r() * TAU).seedOf(seed).ground(y).still();
-  const n = 6 + r.int(0, 3);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + r() * 0.3;
-    const lean = 0.28 + r() * 0.08;
-    b.push().translate(Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32).rotY(-a + Math.PI / 2).rotX(-lean);
-    b.paint(mixC(C.straw, C.hay, r() * 0.5), K.STRAW, 0);
-    b.lathe([[0.17, -0.1], [0.14, 0.4], [0.1, 0.62], [0.13, 0.8], [0.2, 1.05], [0.15, 1.2], [0.02, 1.28]], 6);
-    b.pop();
+  // the bundle: a skirt of stalk ends, tied at the waist, the ears fanned out on top; its rim ragged with sheaves
+  b.paint(mixC(C.straw, C.hay, r() * 0.4), K.STRAW, 0);
+  const seg = 10;
+  const prof = [[0.5, -0.1], [0.46, 0.25], [0.3, 0.62], [0.22, 0.78], [0.34, 1.02], [0.3, 1.18], [0.04, 1.32]];
+  // ragged sheaves: every other column stands out a little (an even count, so the seam closes)
+  b.lathe(prof, seg, r() * TAU, (i, j) => (i % 2 || j === 0 || j === prof.length - 1 ? 1 : 1.13));
+  if (detail > 0.8) {
+    // two sheaves leaning on it
+    for (let i = 0; i < 2; i++) {
+      const a = r() * TAU;
+      b.push().translate(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42).rotY(-a + Math.PI / 2).rotX(-0.32);
+      b.paint(mixC(C.straw, C.hay, r() * 0.5), K.STRAW, 0);
+      b.lathe([[0.14, -0.1], [0.1, 0.55], [0.16, 0.95], [0.03, 1.12]], 5);
+      b.pop();
+    }
   }
 }
 
@@ -581,6 +588,27 @@ export function woodpile(b, x, y, z, yaw, seed) {
       b.pop();
     }
   }
+}
+
+/** A fallen trunk lying in the grass: bark, the sawn ends showing their rings, a stub of a branch, moss on top. */
+export function fallenLog(b, x, y, z, yaw, seed) {
+  const r = rng(Math.floor(seed * 1e6) + 28);
+  const len = 2.6 + r() * 1.8;
+  const R = 0.24 + r() * 0.14;
+  b.place(x, y + R * 0.72, z, yaw).seedOf(seed).ground(y).still();
+  b.rotY((r() - 0.5) * 0.2);
+  b.paint(C.bark, K.TIMBER, 0);
+  b.log(-len / 2, len / 2, 0, 0, R, 9, 0);
+  b.paint(C.cutWood, K.ENDGRAIN, 1);
+  for (const sx of [-1, 1]) {
+    b.push().translate((sx * len) / 2, 0, 0).rotZ((-sx * Math.PI) / 2);
+    b.disc(0, 0, 0, R, 9);
+    b.pop();
+  }
+  b.paint(C.bark, K.TIMBER, 0);
+  b.rod(len * 0.18, R * 0.4, 0.05, len * 0.3, R + 0.5, 0.35, R * 0.35, R * 0.18, 5, 2);
+  b.paint(C.moss, K.LEAF, 0.45);
+  for (let i = 0; i < 4; i++) b.blob((r() - 0.5) * len * 0.7, R * 0.82, (r() - 0.5) * R * 0.6, 0.3 + r() * 0.3, 0.07, 0.18, 0);
 }
 
 // ------------------------------------------------------------------------------------------------ stone
