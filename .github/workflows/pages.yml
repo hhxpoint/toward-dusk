@@ -1,8 +1,9 @@
 name: Pages
 
+# The site is published from the gh-pages branch by `node tools/deploy.mjs` (see docs/DEVLOG.md: the runner's npm
+# registry connection resets here, so a local build is the dependable path). This workflow stays for the day the
+# network allows it: run it by hand from the Actions tab and it builds dist/ and deploys it as an artifact.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,13 +24,11 @@ jobs:
         with:
           node-version: 22
       - name: Install
-        # only what the build needs (three + esbuild); retry once: npm's registry connection is occasionally reset
         run: npm install --omit=dev --no-audit --no-fund || (sleep 5 && npm install --omit=dev --no-audit --no-fund)
       - name: Core tests
         run: node --test
       - name: Build the web version
         run: node tools/build-web.mjs
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

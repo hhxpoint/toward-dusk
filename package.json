@@ -11,7 +11,8 @@
     "build:desktop": "node tools/build-desktop.mjs",
     "build:wechat": "node tools/build-wechat.mjs",
     "test": "node --test",
-    "shot": "node tools/shot.mjs"
+    "shot": "node tools/shot.mjs",
+    "deploy": "node tools/deploy.mjs"
   },
   "dependencies": {
     "three": "0.162.0",

@@ -14,8 +14,8 @@
 | 端 | 怎么玩 |
 |---|---|
 | 网页 | https://hhxpoint.github.io/toward-dusk/ （WebGL2 优先，WebGL1 兜底；键盘 / 触屏 / 手柄） |
-| Windows 桌面 | 从 [Releases](https://github.com/hhxpoint/toward-dusk/releases) 下载绿色版，双击即玩，记住窗口，离线可用 |
-| 微信小游戏 | 用微信开发者工具导入 `release/wechat/`（`npm run build:wechat` 生成），或扫开发者工具预览码 |
+| Windows 桌面 | `npm run build:desktop` 生成绿色版 `release/toward-dusk-win32-x64/`，双击即玩，记住窗口，离线可用 |
+| 微信小游戏 | `npm run build:wechat` 后用微信开发者工具导入 `release/wechat/` |
 
 ## 玩法
 
@@ -48,6 +48,7 @@ npm install
 npm run dev            # http://127.0.0.1:5390/web/
 npm test               # 33 个核心测试（公平性契约、存档、输入、长时间模拟）
 npm run build          # dist/ ：可直接托管的静态站
+npm run deploy         # 构建并发布到 gh-pages（https://hhxpoint.github.io/toward-dusk/）
 npm run build:desktop  # release/toward-dusk-win32-x64/ ：绿色版
 npm run build:wechat   # release/wechat/ ：微信开发者工具导入
 node tools/shot.mjs --q "seed=3&autoplay=1&hour=19.2" --size 1280x720 --t 8 --out tmp/x.png
