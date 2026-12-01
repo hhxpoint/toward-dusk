@@ -6,3 +6,4 @@ release/
 tmp/
 wechat/minigame/game.bundle.js
 .electron/
+.claude/
