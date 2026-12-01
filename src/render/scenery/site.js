@@ -54,11 +54,12 @@ export class Site {
       this.lanterns.push({ s: e.s, x: e.x });
     }
     this.gaps = ents.filter((e) => e.kind === 'gap').map((e) => [e.s, e.s1]);
+    this.clock = { start() {}, over: () => false };
   }
 
-  /** The road's frame at (s, lateral x): a reused object. */
+  /** The road's frame at (s, lateral x): a fresh object (planning is not a per-frame path). */
   at(s, x) {
-    return this.seg.frame(s, x, this.f);
+    return this.seg.frame(s, x, {});
   }
 
   /** Yaw that turns a thing's local +z to face the road from the side it stands on. */
@@ -190,7 +191,8 @@ export class Site {
           const ez = Math.abs(lz) - p.hz;
           const d = Math.hypot(Math.max(ex, 0), Math.max(ez, 0));
           if (d > p.margin) continue;
-          if (p.y === p.y) {
+          // (never fill in a brook's channel: where water stands, the land stays as the channel made it)
+          if (p.y === p.y && !(out.water > out.y)) {
             const w = 1 - smooth(0, p.margin, d);
             out.y += (p.y - out.y) * w;
           }

@@ -10,7 +10,7 @@
 import { K, rng } from './geom.js';
 import { C, FLOWERS, shadeBy } from './palette.js';
 
-const FOOT = -1.4; // walls go this far into the ground, so a house on a slope has no gap under it
+const FOOT = -2.6; // walls go this far into the ground, so a house on a slope has no gap under it
 
 /** One wall from (x0,z0) to (x1,z1) (left to right seen from outside), foot to eaves; painted as limewash. */
 function wall(b, x0, z0, x1, z1, H, paint) {
@@ -254,9 +254,9 @@ function hipRoof(b, L, S, H, R, o, roof) {
 /** A chimney standing out of a roof at (x, z) in the house frame, from y0 (inside the roof) to y1. */
 function chimney(b, x, z, y0, y1, paint) {
   b.paint(paint, K.BRICK, 0);
-  b.box(x - 0.32, y0, z - 0.32, x + 0.32, y1, z + 0.32, 4 | 8);
+  b.box(x - 0.28, y0, z - 0.28, x + 0.28, y1, z + 0.28, 4 | 8);
   b.paint(C.stoneLight, K.STONE, 0);
-  b.box(x - 0.42, y1, z - 0.42, x + 0.42, y1 + 0.1, z + 0.42, 4);
+  b.box(x - 0.37, y1, z - 0.37, x + 0.37, y1 + 0.1, z + 0.37, 4);
   b.paint(C.terracotta, K.PLAIN, 0);
   b.cyl(x + 0.08, y1 + 0.1, z, 0.11, 0.09, y1 + 0.42, 7, 0);
   b.paint([0.05, 0.04, 0.04], K.PLAIN, 0);
@@ -267,7 +267,7 @@ function chimney(b, x, z, y0, y1, paint) {
 function fenestrate(b, len, h, rnd, o) {
   const bays = Math.max(1, Math.floor((len - 1.0) / 2.35));
   const step = len / bays;
-  const doorBay = o.door ? (bays === 1 ? 0 : rnd.int(0, bays - 1)) : -1;
+  const doorBay = o.hasDoor ? (bays === 1 ? 0 : rnd.int(0, bays - 1)) : -1;
   for (let st = 0; st < o.storeys; st++) {
     for (let i = 0; i < bays; i++) {
       const x = -len / 2 + step * (i + 0.5);
@@ -324,9 +324,9 @@ export function house(b, h, detail = 1) {
     pots: r() < 0.55 ? r.int(1, 2) : 0,
     detail,
   };
-  onWall(b, 'front', W, D, () => fenestrate(b, W, H, r, { ...o, door: true }));
-  onWall(b, 'right', W, D, () => fenestrate(b, D, H, r, { ...o, door: false, boxes: false }));
-  onWall(b, 'left', W, D, () => fenestrate(b, D, H, r, { ...o, door: false, boxes: false }));
+  onWall(b, 'front', W, D, () => fenestrate(b, W, H, r, { ...o, hasDoor: true }));
+  onWall(b, 'right', W, D, () => fenestrate(b, D, H, r, { ...o, hasDoor: false, boxes: false }));
+  onWall(b, 'left', W, D, () => fenestrate(b, D, H, r, { ...o, hasDoor: false, boxes: false }));
   // the roof
   b.push();
   if (h.roof === 'front') b.rotY(Math.PI / 2);
@@ -353,7 +353,7 @@ export function house(b, h, detail = 1) {
     const across = (r() - 0.5) * S * 0.5;
     const cx = h.roof === 'front' ? across : along;
     const cz = h.roof === 'front' ? -along : across;
-    const top = H + R * (1 - Math.abs(across) / S) + 0.7 + r() * 0.5;
+    const top = H + R * (1 - Math.abs(across) / S) + 0.45 + r() * 0.35;
     chimney(b, cx, cz, H + R * (1 - Math.abs(across) / S) - 1.2, top, h.chimneyC || [0.72, 0.56, 0.46]);
     const w = b.world(cx + 0.08, top + 0.45, cz, [0, 0, 0]);
     tops.push(w);

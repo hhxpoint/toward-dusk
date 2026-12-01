@@ -48,89 +48,27 @@ export function planBrook(ctx, seg, e, style) {
   const n = pts.length;
   const i0 = Math.round((n - 1) / 2); // the crossing
   const terrain = ctx.terrain;
-  const S = {};
-  // the land along the course as it is before the channel is dug
-  const land = [];
   const roadY = base.waterY + P.dropRoad;
-  for (let i = 0; i < n; i++) {
-    const s = terrain.sample(pts[i][0], pts[i][1], S);
-    // another road close by (not ours), or water already there: the brook must not reach it
-    const blocked = (s.seg && s.seg !== seg && s.dist < 14) || s.water > s.y - 0.05;
-    land.push({ y: s.y, blocked });
-  }
-  // smoothed land, and the level it asks for
-  const half0 = base.width / 2;
   const lat = (i) => (i - i0) * 4;
-  const want = [];
-  for (let i = 0; i < n; i++) {
-    let sum = 0;
-    let w = 0;
-    for (let k = -2; k <= 2; k++) {
-      const j = Math.min(n - 1, Math.max(0, i + k));
-      const wk = 3 - Math.abs(k);
-      sum += land[j].y * wk;
-      w += wk;
-    }
-    const t = Math.abs(lat(i));
-    const drop = P.dropRoad + (P.dropSide - P.dropRoad) * smooth(4, 14, t);
-    want.push(sum / w - drop);
-  }
-  want[i0] = roadY - P.dropRoad;
-  // which way it runs: from the side whose land stands higher
-  let a = 0;
-  let b = 0;
-  for (let i = 0; i < i0; i++) a += want[i];
-  for (let i = i0 + 1; i < n; i++) b += want[i];
-  const flow = a / Math.max(1, i0) >= b / Math.max(1, n - 1 - i0) ? 1 : -1; // +1: from low index to high
+  const r = rng(e.id * 7919 + 17);
+  const phase = r() * 6;
   const level = new Array(n).fill(NaN);
-  level[i0] = want[i0];
+  const halfs = new Array(n).fill(base.width / 2);
   let iA = i0;
   let iB = i0;
-  // upstream: the level may only rise (following the land up), and must stay under the banks
-  const upDir = flow > 0 ? -1 : 1;
-  for (let i = i0 + upDir, prev = level[i0]; i >= 0 && i < n; i += upDir) {
-    if (land[i].blocked) break;
-    let L = Math.max(prev, Math.min(want[i], prev + 4 * 0.14));
-    if (land[i].y - L < 0.22 || land[i].y - L > 3.2) break;
-    level[i] = L;
-    prev = L;
-    if (upDir < 0) iA = i;
-    else iB = i;
-  }
-  // downstream: the level may only fall
-  const dnDir = -upDir;
-  for (let i = i0 + dnDir, prev = level[i0]; i >= 0 && i < n; i += dnDir) {
-    if (land[i].blocked) break;
-    const L = Math.min(prev, want[i]);
-    if (land[i].y - L < 0.22 || land[i].y - L > 3.2) break;
-    level[i] = L;
-    prev = L;
-    if (dnDir < 0) iA = i;
-    else iB = i;
-  }
-  // the bed's half width along the course (a ditch narrows to a rill away from the road)
-  const r = rng(e.id * 7919 + 17);
-  const halfs = [];
-  for (let i = 0; i < n; i++) {
-    const t = Math.abs(lat(i));
-    let h = half0;
-    if (style === 'ditch') h = half0 + (1.05 - half0) * smooth(5, 16, t);
-    else h = half0 * (1 + 0.22 * Math.sin(i * 0.9 + r() * 6) * smooth(6, 20, t));
-    halfs.push(Math.max(0.9, h));
-  }
-  const tA = lat(iA);
-  const tB = lat(iB);
+  let tA = 0;
+  let tB = 0;
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
-  for (let i = iA; i <= iB; i++) {
-    minX = Math.min(minX, pts[i][0]);
-    maxX = Math.max(maxX, pts[i][0]);
-    minZ = Math.min(minZ, pts[i][1]);
-    maxZ = Math.max(maxZ, pts[i][1]);
+  for (const p of pts) {
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minZ = Math.min(minZ, p[1]);
+    maxZ = Math.max(maxZ, p[1]);
   }
-  const pad = Math.max(...halfs) + P.bank + 1;
+  const pad0 = base.width / 2 + P.bank + 1.5;
   const hit = { i: 0, f: 0, d: 0 };
   const feature = {
     kind: 'brook',
@@ -139,17 +77,115 @@ export function planBrook(ctx, seg, e, style) {
     entity: e.id,
     points: pts,
     width: base.width,
-    waterY: level[i0],
+    waterY: roadY - P.dropRoad,
     levels: level,
     halfs,
     iA,
     iB,
     i0,
-    flow,
-    minX: minX - pad,
-    minZ: minZ - pad,
-    maxX: maxX + pad,
-    maxZ: maxZ + pad,
+    flow: 1,
+    ready: false,
+    empty: false,
+    busy: false,
+    minX: minX - pad0,
+    minZ: minZ - pad0,
+    maxX: maxX + pad0,
+    maxZ: maxZ + pad0,
+    /**
+     * Work out the water's level along the course from the land as it lies without this channel (sampled through
+     * the terrain with this feature switched off): it follows the land, never runs uphill, never floats above its
+     * banks, and the brook ends (tapering into the grass) where the land would make it do either. Done lazily, the
+     * first time anything asks the land here (or ahead of time by the scenery's planner).
+     */
+    prepare() {
+      if (this.ready || this.busy) return;
+      this.busy = true;
+      const S = {};
+      const land = [];
+      for (let i = 0; i < n; i++) {
+        const s = terrain.sample(pts[i][0], pts[i][1], S);
+        const blocked = (s.seg && s.seg !== seg && s.dist < 14) || s.water > s.y - 0.05;
+        land.push({ y: s.y, blocked });
+      }
+      const want = [];
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        let w = 0;
+        for (let k = -2; k <= 2; k++) {
+          const j = Math.min(n - 1, Math.max(0, i + k));
+          const wk = 3 - Math.abs(k);
+          sum += land[j].y * wk;
+          w += wk;
+        }
+        const t = Math.abs(lat(i));
+        const drop = P.dropRoad + (P.dropSide - P.dropRoad) * smooth(4, 14, t);
+        want.push(sum / w - drop);
+      }
+      want[i0] = roadY - P.dropRoad;
+      // which way it runs: from the side whose land stands higher
+      let a = 0;
+      let b = 0;
+      for (let i = 0; i < i0; i++) a += want[i];
+      for (let i = i0 + 1; i < n; i++) b += want[i];
+      const flow = a / Math.max(1, i0) >= b / Math.max(1, n - 1 - i0) ? 1 : -1; // +1: from low index to high
+      level[i0] = want[i0];
+      iA = i0;
+      iB = i0;
+      // upstream the level may only rise (following the land up), and must stay under its banks
+      const upDir = flow > 0 ? -1 : 1;
+      for (let i = i0 + upDir, prev = level[i0]; i >= 0 && i < n; i += upDir) {
+        if (land[i].blocked) break;
+        const L = Math.max(prev, Math.min(want[i], prev + 4 * 0.14));
+        if (land[i].y - L < 0.22 || land[i].y - L > 3.2) break;
+        level[i] = L;
+        prev = L;
+        if (upDir < 0) iA = i;
+        else iB = i;
+      }
+      // downstream it may only fall
+      for (let i = i0 - upDir, prev = level[i0]; i >= 0 && i < n; i -= upDir) {
+        if (land[i].blocked) break;
+        const L = Math.min(prev, want[i]);
+        if (land[i].y - L < 0.22 || land[i].y - L > 3.2) break;
+        level[i] = L;
+        prev = L;
+        if (upDir > 0) iA = i;
+        else iB = i;
+      }
+      // the bed's half width along the course (a ditch narrows to a rill away from the road)
+      for (let i = 0; i < n; i++) {
+        const t = Math.abs(lat(i));
+        const h0 = base.width / 2;
+        const h = style === 'ditch' ? h0 + (1.05 - h0) * smooth(5, 16, t) : h0 * (1 + 0.22 * Math.sin(i * 0.9 + phase) * smooth(6, 20, t));
+        halfs[i] = Math.max(0.9, h);
+      }
+      tA = lat(iA);
+      tB = lat(iB);
+      this.iA = iA;
+      this.iB = iB;
+      this.flow = flow;
+      this.empty = iB - iA < 2;
+      // shrink the bounds to the wet part
+      let x0 = Infinity;
+      let z0 = Infinity;
+      let x1 = -Infinity;
+      let z1 = -Infinity;
+      for (let i = iA; i <= iB; i++) {
+        x0 = Math.min(x0, pts[i][0]);
+        x1 = Math.max(x1, pts[i][0]);
+        z0 = Math.min(z0, pts[i][1]);
+        z1 = Math.max(z1, pts[i][1]);
+      }
+      let hmax = 0;
+      for (const h of halfs) hmax = Math.max(hmax, h);
+      const pad = hmax + P.bank + 1;
+      this.minX = x0 - pad;
+      this.maxX = x1 + pad;
+      this.minZ = z0 - pad;
+      this.maxZ = z1 + pad;
+      this.busy = false;
+      this.ready = true;
+    },
     /** Nearest point of the course (within its wet part): fills hit {i, f, d}. */
     nearest(x, z) {
       let best = Infinity;
@@ -174,9 +210,17 @@ export function planBrook(ctx, seg, e, style) {
       return hit;
     },
     distance(x, z) {
+      if (!this.ready) this.prepare();
+      if (this.empty) return Infinity;
       return this.nearest(x, z).d;
     },
     apply(x, z, out) {
+      if (!this.ready) {
+        // (asked while working out its own levels: the land as it is without the channel)
+        if (this.busy) return;
+        this.prepare();
+      }
+      if (this.empty) return;
       const h = this.nearest(x, z);
       const half = halfs[h.i] + (halfs[h.i + 1] - halfs[h.i]) * h.f;
       const d = h.d;
@@ -198,7 +242,6 @@ export function planBrook(ctx, seg, e, style) {
       if (d < half + 1.6 && endK > 0.2) out.blocked = true;
     },
   };
-  if (iB - iA < 2) return null;
   terrain.addFeature(feature);
   return feature;
 }
@@ -272,7 +315,9 @@ export class WaterStore {
  * The ribbon of water down a brook's channel (generator: yields as it goes).
  * ground: groundReplica(terrain). Writes into the WaterStore `ws`.
  */
-export function* brookRibbon(ws, brook, ground) {
+export function* brookRibbon(ws, brook, ground, clock) {
+  if (!brook.ready) brook.prepare();
+  if (brook.empty) return;
   const P = STYLE[brook.style];
   const pts = brook.points;
   const { iA, iB, levels, halfs, flow } = brook;
@@ -317,6 +362,10 @@ export function* brookRibbon(ws, brook, ground) {
     const yl = ground(R.x - tz * reach, R.z + tx * reach);
     const yr = ground(R.x + tz * reach, R.z - tx * reach);
     fades[r] = smooth(lv[r] + 0.02, lv[r] + 0.14, Math.min(yl, yr));
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
   }
   // soften the fade along the course, and taper both ends
   const fsm = new Float32Array(nr);
@@ -343,7 +392,10 @@ export function* brookRibbon(ws, brook, ground) {
       const depth = lv[r] - ground(x, z);
       ws.vert(x, lv[r], z, depth, speed, fdx, fdz, o / W, arc * flow, fsm[r]);
     }
-    if (r % 24 === 23) yield;
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
   }
   for (let r = 0; r < nr - 1; r++)
     for (let j = 0; j < J; j++) {
@@ -484,7 +536,7 @@ export function* lakeChunk(ch, notLake) {
  * Posts and stringers under the boardwalk where it crosses water (road.js lays the planks). Skips the holes the
  * props leave in it (they draw their own beams there).
  */
-export function boardwalk(b, seg, terrain, gaps) {
+export function* boardwalk(b, seg, terrain, gaps, clock) {
   const f = {};
   const S = {};
   const edge = CFG.pathHalf + 0.3;
@@ -514,6 +566,10 @@ export function boardwalk(b, seg, terrain, gaps) {
     run = null;
   };
   for (let s = s0; s <= s1; s += 2.4) {
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
     seg.frame(s, 0, f);
     const lx = f.px;
     const lz = f.pz;
@@ -551,12 +607,16 @@ export function boardwalk(b, seg, terrain, gaps) {
 }
 
 /** Lily pads in the lake's shallows near the boardwalk, a few in flower. */
-export function lilies(b, seg, terrain, quality = 1) {
+export function* lilies(b, seg, terrain, quality, clock) {
   const f = {};
   const S = {};
   const r = rng(seg.id * 977 + 3);
   const clusters = Math.round((6 + r() * 5) * quality);
   for (let c = 0; c < clusters; c++) {
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
     const s = r.range(20, seg.L - 20);
     const x = (r() < 0.5 ? -1 : 1) * r.range(6, 34);
     seg.frame(s, x, f);

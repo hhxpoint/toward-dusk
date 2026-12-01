@@ -5,7 +5,7 @@
 import { makeMaterial, blendPresets } from '../materials.js';
 import { SMOKE_VERT, SMOKE_FRAG } from './shaders.js';
 
-const PUFFS = 7;
+const PUFFS = 9;
 
 export function createSmoke(ctx, capacity = 72) {
   const THREE = ctx.THREE;
@@ -47,7 +47,7 @@ export function createSmoke(ctx, capacity = 72) {
 
   function write(slot, x, y, z, k, size, r0) {
     // one pace for the whole column (so its puffs never bunch up), a little different for every chimney
-    const rate = 0.085 + 0.03 * ((slot * 0.754877) % 1);
+    const rate = 0.062 + 0.02 * ((slot * 0.754877) % 1);
     for (let p = 0; p < PUFFS; p++) {
       const q = slot * PUFFS + p;
       // a deterministic spread of phases so the puffs follow one another up the column

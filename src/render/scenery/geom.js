@@ -111,6 +111,8 @@ export class Builder {
     this.kind = 0;
     this.seed = 0;
     this.prm = 0;
+    this.pb = [255, 255, 255, 0];
+    this.ks = 0;
     this.gy = -1e4;
     this.mv = [0, 0, 0, 0];
     this.pv = [0, 0, 0, 0];
@@ -318,12 +320,20 @@ export class Builder {
     this.col[2] = c[2];
     this.kind = kind;
     this.prm = prm;
+    // the bytes and the kind+seed number every vertex will carry, worked out once here
+    const pb = this.pb;
+    pb[0] = c[0] >= 1 ? 255 : c[0] <= 0 ? 0 : (c[0] * 255 + 0.5) | 0;
+    pb[1] = c[1] >= 1 ? 255 : c[1] <= 0 ? 0 : (c[1] * 255 + 0.5) | 0;
+    pb[2] = c[2] >= 1 ? 255 : c[2] <= 0 ? 0 : (c[2] * 255 + 0.5) | 0;
+    pb[3] = prm >= 1 ? 255 : prm <= 0 ? 0 : (prm * 255 + 0.5) | 0;
+    this.ks = kind + Math.min(0.99, Math.max(0, this.seed));
     return this;
   }
 
   /** Per-thing seed (0..1): varies tiles, windows, stones. */
   seedOf(s) {
     this.seed = s - Math.floor(s);
+    this.ks = this.kind + Math.min(0.99, Math.max(0, this.seed));
     return this;
   }
 
@@ -373,18 +383,18 @@ export class Builder {
     const wx = N[0] * nx + N[1] * ny + N[2] * nz;
     const wy = N[3] * nx + N[4] * ny + N[5] * nz;
     const wz = N[6] * nx + N[7] * ny + N[8] * nz;
-    const l = Math.hypot(wx, wy, wz) || 1;
-    this.nor[i3] = wx / l;
-    this.nor[i3 + 1] = wy / l;
-    this.nor[i3 + 2] = wz / l;
+    const l = 1 / (Math.sqrt(wx * wx + wy * wy + wz * wz) || 1);
+    this.nor[i3] = wx * l;
+    this.nor[i3 + 1] = wy * l;
+    this.nor[i3 + 2] = wz * l;
     const i4 = i * 4;
-    const c = this.col;
     const P = this.pnt;
-    P[i4] = c[0] >= 1 ? 255 : c[0] <= 0 ? 0 : Math.round(c[0] * 255);
-    P[i4 + 1] = c[1] >= 1 ? 255 : c[1] <= 0 ? 0 : Math.round(c[1] * 255);
-    P[i4 + 2] = c[2] >= 1 ? 255 : c[2] <= 0 ? 0 : Math.round(c[2] * 255);
-    P[i4 + 3] = this.prm >= 1 ? 255 : this.prm <= 0 ? 0 : Math.round(this.prm * 255);
-    this.inf[i4] = this.kind + Math.min(0.99, Math.max(0, this.seed));
+    const pb = this.pb;
+    P[i4] = pb[0];
+    P[i4 + 1] = pb[1];
+    P[i4 + 2] = pb[2];
+    P[i4 + 3] = pb[3];
+    this.inf[i4] = this.ks;
     this.inf[i4 + 1] = up;
     this.inf[i4 + 2] = run;
     this.inf[i4 + 3] = v;
@@ -430,10 +440,10 @@ export class Builder {
     let nx = uy * vz - uz * vy;
     let ny = uz * vx - ux * vz;
     let nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l;
-    ny /= l;
-    nz /= l;
+    const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    nx *= l;
+    ny *= l;
+    nz *= l;
     const base = this.n;
     for (let k = 0; k < n; k++) {
       const p = P[k];
@@ -450,17 +460,29 @@ export class Builder {
    * (1 -x, 2 +x, 4 -y, 8 +y, 16 -z, 32 +z). Sides: up 0..1 bottom to top, run along the face from its middle, v = y - y0.
    */
   box(x0, y0, z0, x1, y1, z1, skip = 4) {
-    const hy = y1 - y0 || 1;
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
-    const top = (y1 - y0);
-    if (!(skip & 32)) this.face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [[0, x0 - cx, 0], [0, x1 - cx, 0], [1, x1 - cx, top], [1, x0 - cx, top]]);
-    if (!(skip & 16)) this.face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [[0, cx - x1, 0], [0, cx - x0, 0], [1, cx - x0, top], [1, cx - x1, top]]);
-    if (!(skip & 2)) this.face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [[0, cz - z1, 0], [0, cz - z0, 0], [1, cz - z0, top], [1, cz - z1, top]]);
-    if (!(skip & 1)) this.face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [[0, z0 - cz, 0], [0, z1 - cz, 0], [1, z1 - cz, top], [1, z0 - cz, top]]);
-    if (!(skip & 8)) this.face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [[1, x0 - cx, z1 - cz], [1, x1 - cx, z1 - cz], [1, x1 - cx, z0 - cz], [1, x0 - cx, z0 - cz]]);
-    if (!(skip & 4)) this.face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [[0, x0 - cx, z0 - cz], [0, x1 - cx, z0 - cz], [0, x1 - cx, z1 - cz], [0, x0 - cx, z1 - cz]]);
-    void hy;
+    const top = y1 - y0;
+    // (axis-aligned faces: the normals are known, and nothing is allocated)
+    if (!(skip & 32)) this._q(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, 0, x0 - cx, 0, 0, x1 - cx, 0, 1, x1 - cx, top, 1, x0 - cx, top);
+    if (!(skip & 16)) this._q(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, 0, cx - x1, 0, 0, cx - x0, 0, 1, cx - x0, top, 1, cx - x1, top);
+    if (!(skip & 2)) this._q(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, 0, cz - z1, 0, 0, cz - z0, 0, 1, cz - z0, top, 1, cz - z1, top);
+    if (!(skip & 1)) this._q(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, 0, z0 - cz, 0, 0, z1 - cz, 0, 1, z1 - cz, top, 1, z0 - cz, top);
+    if (!(skip & 8)) this._q(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, 1, x0 - cx, z1 - cz, 1, x1 - cx, z1 - cz, 1, x1 - cx, z0 - cz, 1, x0 - cx, z0 - cz);
+    if (!(skip & 4)) this._q(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, 0, x0 - cx, z0 - cz, 0, x1 - cx, z0 - cz, 0, x1 - cx, z1 - cz, 0, x0 - cx, z1 - cz);
+    return this;
+  }
+
+  /** A quad from four local points (counter-clockwise from the front) with a known normal and per-point uv. */
+  _q(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz, u0, r0, v0, u1, r1, v1, u2, r2, v2, u3, r3, v3) {
+    this.room(4, 6);
+    const i = this.n;
+    this.vert(ax, ay, az, nx, ny, nz, u0, r0, v0);
+    this.vert(bx, by, bz, nx, ny, nz, u1, r1, v1);
+    this.vert(cx, cy, cz, nx, ny, nz, u2, r2, v2);
+    this.vert(dx, dy, dz, nx, ny, nz, u3, r3, v3);
+    this.tri(i, i + 1, i + 2);
+    this.tri(i, i + 2, i + 3);
     return this;
   }
 

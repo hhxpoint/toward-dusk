@@ -157,6 +157,9 @@ void main() {
       float on = prm * night;
       float flick = 0.9 + 0.1 * sin(uTime * 1.7 + seed * 40.0) * sin(uTime * 2.9 + seed * 17.0);
       vec3 room = LAMP_WARM * (1.25 + 0.9 * (1.0 - t)) * flick;
+      // drawn curtains at the sides, a warmer, dimmer cloth
+      float curtain = max(1.0 - smoothstep(0.12, 0.2, u), smoothstep(0.8, 0.88, u)) * step(0.5, fract(seed * 7.3));
+      room *= 1.0 - 0.55 * curtain;
       paint = mix(day, day * 0.35, night);
       emit = room * on * (1.0 - bar * 0.85);
       paint = mix(paint, vec3(0.86, 0.82, 0.72) * 0.6, bar * (1.0 - on));
@@ -175,8 +178,10 @@ void main() {
     }
     // sunlight a little warm, shade the sky's grey-blue; a roof in shade keeps its red
     vec3 sun = uSunColor * 0.42 + uSkyColor * 0.3;
-    vec3 sky = mix(uSkyColor, vec3(dot(uSkyColor, vec3(0.333))), 0.6) * vec3(0.8, 0.88, 0.92) + 0.13 * (1.0 - 0.6 * uNight);
+    vec3 sky = mix(uSkyColor, vec3(dot(uSkyColor, vec3(0.333))), 0.6) * vec3(0.8, 0.88, 0.92) + 0.13 * (1.0 - 0.82 * uNight);
     if (isRoof > 0.5) sky = mix(sky, vec3(dot(sky, vec3(0.333))) * vec3(1.12, 0.94, 0.98), 0.5);
+    // a wall in shade takes some light back from the sunlit ground at its foot
+    else if (kind < 2.5) sky += uBounceColor * 1.4 * (1.0 - smoothstep(0.0, 0.7, up)) * (1.0 - uNight);
     col = paint * mix(sky, sun, lit * (1.0 - glass * 0.6)) * shadeOnly;
     col += paint * lampLight(world) * (1.0 - glass);
     col += emit;
@@ -363,7 +368,8 @@ void main() {
   vec2 run = mod(fdir * uTime * speed, 8.0);
   vec2 r1 = noiseAt((xz - drift - run) / 8.0).rg - 0.5;
   vec2 r2 = noiseAt((xz.yx + drift2) / 2.0 + 0.4).ba - 0.5;
-  float streak = noiseAt(vec2(vUv.x * 0.3, (vUv.y - uTime * speed * 1.2) / 5.0)).r - 0.5;
+  float streak = noiseAt(vec2(vUv.x * 0.45, (vUv.y - uTime * speed * 1.2) / 36.0)).r - 0.5;
+  float streak2 = noiseAt(vec2(vUv.x * 0.9 + 0.37, (vUv.y - uTime * speed * 1.6) / 18.0)).g - 0.5;
   vec2 side = vec2(-fdir.y, fdir.x);
   vec2 rip = (r1 + r2 * 0.6) * 0.032 * U;
   rip += (side * streak * 0.012 + fdir * streak * 0.034) * speed * 2.0;
@@ -406,8 +412,10 @@ void main() {
   col = mix(BANK * (uSkyColor + uSunColor * 0.25), col, smoothstep(0.03, 0.26, depth));
   // white water: a line of white where it runs shallow and fast
   float riffle = smoothstep(0.24, 0.05, depth) * smoothstep(0.02, 0.12, depth) * (0.5 + 0.5 * sin(vUv.y * 2.6 - uTime * speed * 4.0 + vUv.x * 3.0));
-  riffle = max(riffle, smoothstep(0.25, 0.45, streak) * 0.6) * flowing;
-  col = mix(col, vec3(0.86, 0.9, 0.86) * (uSkyColor * 0.8 + uSunColor * 0.5), riffle * 0.32);
+  // streaks of light drawn out along the flow
+  float lines = smoothstep(0.18, 0.32, streak + streak2 * 0.6) * (1.0 - smoothstep(0.32, 0.5, streak + streak2 * 0.6) * 0.4);
+  riffle = max(riffle * 0.9, lines * 0.45) * flowing;
+  col = mix(col, vec3(0.86, 0.9, 0.86) * (uSkyColor * 0.8 + uSunColor * 0.5), riffle * 0.3);
   col = applyFog(col, vWorld);
   gl_FragColor = mixOut(col, a0);
 }
@@ -426,11 +434,11 @@ void main() {
   float k = aEmit.w;
   vec3 at = aEmit.xyz;
   // it rises slower as it cools, and the wind takes it more as it goes
-  float rise = 6.5 * (1.0 - (1.0 - t) * (1.0 - t)) * (0.8 + 0.4 * aSeed.w);
-  vec2 off = uWind.xy * uWind.z * (t * 2.2 + t * t * 4.0) * (0.7 + 0.5 * aSeed.w);
-  off += vec2(sin(uTime * 0.6 + aSeed.w * 30.0), cos(uTime * 0.47 + aSeed.x * 20.0)) * 0.35 * t;
+  float rise = 7.5 * (1.0 - (1.0 - t) * (1.0 - t)) * (0.85 + 0.3 * aSeed.w);
+  vec2 off = uWind.xy * uWind.z * (t * 1.6 + t * t * 4.5) * (0.75 + 0.4 * aSeed.w);
+  off += vec2(sin(uTime * 0.5 + aSeed.w * 30.0), cos(uTime * 0.41 + aSeed.x * 20.0)) * 0.45 * t;
   at += vec3(off.x, rise, off.y);
-  float size = mix(0.3, 2.0, sqrt(t)) * aSeed.z * step(0.001, k);
+  float size = mix(0.35, 2.6, sqrt(t)) * aSeed.z * step(0.001, k);
   vec3 cr = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 cu = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float spin = aSeed.w * 6.28 + t * 1.3;
@@ -450,15 +458,15 @@ varying vec3 vWorld;
 varying float vA;
 varying float vT;
 void main() {
-  float r = length(vQ);
   vec2 p = wxz(vWorld);
-  float edge = noiseAt(vQ * 0.18 + vec2(vT * 0.3, p.x * 0.001)).r;
-  float a = (1.0 - smoothstep(0.25, 1.0, r + (edge - 0.5) * 0.45)) * vA * 0.42;
+  float wisp = noiseAt(vQ * 0.16 + vec2(vT * 0.21, 0.37 + vT * 0.13)).g - 0.5;
+  float r = length(vQ) + wisp * 0.55;
+  float a = exp(-r * r * 2.6) * vA * mix(0.3, 0.16, uNight);
   if (a < 0.004) discard;
   float open = cloudAt(vWorld.xz, p);
-  vec3 col = vec3(0.86, 0.85, 0.83);
-  float lit = clamp(0.55 + 0.45 * dot(normalize(vec3(vQ, 0.6)), normalize(vec3(0.3, 0.8, 0.2))), 0.0, 1.0);
-  col *= uSunColor * 0.3 * open * lit + uSkyColor * 0.62 + 0.03;
+  vec3 col = vec3(0.88, 0.87, 0.85);
+  float lit = clamp(0.6 + 0.4 * (vQ.y * 0.7 + vQ.x * 0.3), 0.0, 1.0);
+  col *= uSunColor * 0.3 * open * lit + uSkyColor * 0.66 + 0.03 * (1.0 - uNight);
   col = applyFog(col, vWorld);
   gl_FragColor = mixOut(col, a);
 }

@@ -11,7 +11,7 @@ import { Site } from './site.js';
 import { WALLS, ROOFS, SLATE, SHUTTERS, DOORS, C } from './palette.js';
 import { house, chapel, hut, boathouse } from './houses.js';
 import * as T from './things.js';
-import { waterDisc, waterStyle } from './water.js';
+import { waterDisc } from './water.js';
 
 const EDGE = CFG.pathHalf;
 const TAU = Math.PI * 2;
@@ -25,7 +25,7 @@ function span(seg, far = false) {
 }
 
 // ------------------------------------------------------------------------------------------------ the village
-function planVillage(site, P, r, q) {
+function* planVillage(site, P, r, q) {
   const seg = site.seg;
   const [sA, sB] = span(seg);
   let chapelLeft = r() < 0.55 && seg.L > 140;
@@ -53,6 +53,10 @@ function planVillage(site, P, r, q) {
     let s = sA + r.range(0, 5);
     let prev = null;
     while (s < sB - 6) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       // the chapel, now and then: set further back, its gable to the street, a tower at its side
       if (chapelLeft && side === chapelSide && s > sA + 25 && s < sB - 25) {
         const set = r.range(5, 8);
@@ -184,11 +188,15 @@ function planVillage(site, P, r, q) {
 
 // ------------------------------------------------------------------------------------------------ fields
 /** Fence (or wall) runs along the road and away from it up the land. */
-function fieldBounds(site, P, r, q, o) {
+function* fieldBounds(site, P, r, q, o) {
   const seg = site.seg;
   const [sA, sB] = span(seg);
   const runs = Math.round((o.runs || 2) * (0.6 + 0.4 * q.detail));
   for (let k = 0; k < runs; k++) {
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     const side = r() < 0.5 ? -1 : 1;
     const wall = r() < (o.walls ?? 0.4);
     const x = side * (wall ? r.range(9, 15) : r.range(7.4, 10));
@@ -252,7 +260,7 @@ function claimLine(site, pts, half) {
   return true;
 }
 
-function flock(site, P, r, q, o = {}) {
+function* flock(site, P, r, q, o = {}) {
   const seg = site.seg;
   const [sA, sB] = span(seg);
   const flocks = o.flocks ?? r.int(1, 2);
@@ -264,6 +272,10 @@ function flock(site, P, r, q, o = {}) {
     const n = Math.round(r.int(3, 8) * (0.5 + 0.5 * q.detail));
     for (let i = 0; i < n; i++) {
       for (let tries = 0; tries < 6; tries++) {
+        if (site.clock.over()) {
+          yield;
+          site.clock.start();
+        }
         const a = r() * TAU;
         const d = Math.sqrt(r()) * 7;
         const x = c.px + Math.cos(a) * d;
@@ -280,11 +292,15 @@ function flock(site, P, r, q, o = {}) {
 }
 
 /** A windmill: far out on high ground, or near the road among the wheat. */
-function windmillSpot(site, P, r, near) {
+function* windmillSpot(site, P, r, near) {
   const seg = site.seg;
   const [sA, sB] = span(seg, true);
   let best = null;
   for (let k = 0; k < 10; k++) {
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     const side = r() < 0.5 ? -1 : 1;
     const s = r.range(sA, Math.max(sA + 1, sB));
     const x = side * (near ? r.range(18, 32) : r.range(60, 135));
@@ -301,11 +317,15 @@ function windmillSpot(site, P, r, near) {
   P.items.push({ type: 'windmill', x: best.px, y: best.y, z: best.pz, yaw: yaw + (r() - 0.5) * 0.5, seed: r(), near });
 }
 
-function scatter(site, P, r, type, n, near, far, o = {}) {
+function* scatter(site, P, r, type, n, near, far, o = {}) {
   const seg = site.seg;
   const [sA, sB] = span(seg);
   let placed = 0;
   for (let k = 0; k < n * 4 && placed < n; k++) {
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     const side = r() < 0.5 ? -1 : 1;
     const s = r.range(sA, sB);
     const x = side * r.range(near, far);
@@ -322,10 +342,14 @@ function scatter(site, P, r, type, n, near, far, o = {}) {
 }
 
 /** Stones lying about in loose groups (healing's: one or two big ones to a group, the rest small). */
-function stones(site, P, r, groups, near, far) {
+function* stones(site, P, r, groups, near, far) {
   const seg = site.seg;
   const [sA, sB] = span(seg);
   for (let g = 0; g < groups; g++) {
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     const side = r() < 0.5 ? -1 : 1;
     const c = site.at(r.range(sA, sB), side * r.range(near, far));
     const n = r.int(2, 6);
@@ -345,31 +369,31 @@ function stones(site, P, r, groups, near, far) {
 }
 
 // ------------------------------------------------------------------------------------------------ per place
-function planMeadow(site, P, r, q) {
-  fieldBounds(site, P, r, q, { runs: 3, walls: 0.45 });
-  flock(site, P, r, q, { flocks: r.int(1, 2) });
-  if (r() < 0.4) windmillSpot(site, P, r, false);
-  stones(site, P, r, r.int(1, 3), 8, 40);
+function* planMeadow(site, P, r, q) {
+  yield* fieldBounds(site, P, r, q, { runs: 3, walls: 0.45 });
+  yield* flock(site, P, r, q, { flocks: r.int(1, 2) });
+  if (r() < 0.4) yield* windmillSpot(site, P, r, false);
+  yield* stones(site, P, r, r.int(1, 3), 8, 40);
 }
 
-function planOrchard(site, P, r, q) {
-  fieldBounds(site, P, r, q, { runs: 1, walls: 0.2 });
-  scatter(site, P, r, 'ladder', r.int(2, 4), 7, 18);
-  scatter(site, P, r, 'basket', r.int(3, 6), 6.6, 14, { half: 0.4 });
-  scatter(site, P, r, 'crate', r.int(2, 4), 6.6, 14, { half: 0.45 });
-  if (r() < 0.5) scatter(site, P, r, 'bench', 1, 7, 10, { face: true, half: 1.0 });
+function* planOrchard(site, P, r, q) {
+  yield* fieldBounds(site, P, r, q, { runs: 1, walls: 0.2 });
+  yield* scatter(site, P, r, 'ladder', r.int(2, 4), 7, 18);
+  yield* scatter(site, P, r, 'basket', r.int(3, 6), 6.6, 14, { half: 0.4 });
+  yield* scatter(site, P, r, 'crate', r.int(2, 4), 6.6, 14, { half: 0.45 });
+  if (r() < 0.5) yield* scatter(site, P, r, 'bench', 1, 7, 10, { face: true, half: 1.0 });
 }
 
-function planBrook(site, P, r, q) {
-  fieldBounds(site, P, r, q, { runs: 2, walls: 0.35 });
-  if (r() < 0.6) flock(site, P, r, q, { flocks: 1 });
-  stones(site, P, r, r.int(1, 3), 7, 30);
+function* planBrook(site, P, r, q) {
+  yield* fieldBounds(site, P, r, q, { runs: 2, walls: 0.35 });
+  if (r() < 0.6) yield* flock(site, P, r, q, { flocks: 1 });
+  yield* stones(site, P, r, r.int(1, 3), 7, 30);
   const brooks = P.brooks.filter((b) => b.style === 'brook');
   if (!brooks.length) return;
   // a mill with a water wheel on one brook, a footbridge over another (or the same, further along)
   const mb = r.pick(brooks);
-  millOn(site, P, r, mb);
-  footbridgeOn(site, P, r, r.pick(brooks));
+  yield* millOn(site, P, r, mb);
+  yield* footbridgeOn(site, P, r, r.pick(brooks));
 }
 
 /** Along a brook's course: the point at lateral distance t (index space), its frame. */
@@ -385,9 +409,13 @@ function courseAt(br, t) {
   return { i, x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2, tx, tz, nx: -tz, nz: tx, level: (br.levels[i] + br.levels[i + 1]) / 2, half: (br.halfs[i] + br.halfs[i + 1]) / 2 };
 }
 
-function millOn(site, P, r, br) {
+function* millOn(site, P, r, br) {
   for (let k = 0; k < 6; k++) {
     const t = (r() < 0.5 ? -1 : 1) * r.range(14, 34);
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     if (t / 4 + br.i0 < br.iA + 2 || t / 4 + br.i0 > br.iB - 2) continue;
     const c = courseAt(br, t);
     const side = r() < 0.5 ? -1 : 1;
@@ -411,9 +439,13 @@ function millOn(site, P, r, br) {
   }
 }
 
-function footbridgeOn(site, P, r, br) {
+function* footbridgeOn(site, P, r, br) {
   for (let k = 0; k < 6; k++) {
     const t = (r() < 0.5 ? -1 : 1) * r.range(20, 46);
+    if (site.clock.over()) {
+      yield;
+      site.clock.start();
+    }
     if (t / 4 + br.i0 < br.iA + 2 || t / 4 + br.i0 > br.iB - 2) continue;
     const c = courseAt(br, t);
     const reach = c.half + 2.2;
@@ -432,9 +464,9 @@ function footbridgeOn(site, P, r, br) {
   }
 }
 
-function planWheat(site, P, r, q) {
-  if (r() < 0.75) windmillSpot(site, P, r, true);
-  scatter(site, P, r, 'scarecrow', r.int(1, 3), 9, 30, { face: true, half: 0.9 });
+function* planWheat(site, P, r, q) {
+  if (r() < 0.75) yield* windmillSpot(site, P, r, true);
+  yield* scatter(site, P, r, 'scarecrow', r.int(1, 3), 9, 30, { face: true, half: 0.9 });
   // stooks in rows across a cut field
   const seg = site.seg;
   const [sA, sB] = span(seg);
@@ -444,6 +476,10 @@ function planWheat(site, P, r, q) {
     const s0 = r.range(sA, Math.max(sA + 1, sB - 30));
     const rows = r.int(2, 4);
     for (let j = 0; j < rows; j++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const x = side * (9 + j * 4.5 + r() * 0.8);
       for (let s = s0; s < Math.min(sB, s0 + r.range(14, 32)); s += 3.6 + r() * 0.8) {
         const f = site.at(s, x + (r() - 0.5) * 0.6);
@@ -454,18 +490,22 @@ function planWheat(site, P, r, q) {
       }
     }
   }
-  if (r() < 0.6) scatter(site, P, r, 'haystack', r.int(1, 2), 22, 50, { half: 2.2 });
+  if (r() < 0.6) yield* scatter(site, P, r, 'haystack', r.int(1, 2), 22, 50, { half: 2.2 });
 }
 
-function planWoods(site, P, r, q) {
-  scatter(site, P, r, 'stump', r.int(4, 9), 6.4, 20, { half: 0.6 });
-  scatter(site, P, r, 'woodpile', r.int(1, 2), 7, 14, { face: true, half: 1.9 });
+function* planWoods(site, P, r, q) {
+  yield* scatter(site, P, r, 'stump', r.int(4, 9), 6.4, 20, { half: 0.6 });
+  yield* scatter(site, P, r, 'woodpile', r.int(1, 2), 7, 14, { face: true, half: 1.9 });
   if (r() < 0.6) {
     const seg = site.seg;
     const [sA, sB] = span(seg);
     for (let k = 0; k < 6; k++) {
       const side = r() < 0.5 ? -1 : 1;
       const s = r.range(sA + 6, sB - 6);
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const x = side * r.range(10, 16);
       const f = site.at(s, x);
       const yaw = site.faceRoad(s, x) + (r() - 0.5) * 0.4;
@@ -483,10 +523,10 @@ function planWoods(site, P, r, q) {
       break;
     }
   }
-  stones(site, P, r, r.int(1, 2), 7, 25);
+  yield* stones(site, P, r, r.int(1, 2), 7, 25);
 }
 
-function planLake(site, P, r, q) {
+function* planLake(site, P, r, q) {
   const seg = site.seg;
   const terrain = site.terrain;
   const S = {};
@@ -494,6 +534,10 @@ function planLake(site, P, r, q) {
   const jetties = r.int(1, 2);
   for (let k = 0; k < jetties; k++) {
     for (let tries = 0; tries < 8; tries++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const s = r.range(40, seg.L - 40);
       if (site.nearGap(s, 5) || site.lanterns.some((l) => Math.abs(l.s - s) < 4)) continue;
       const side = r() < 0.5 ? -1 : 1;
@@ -527,6 +571,10 @@ function planLake(site, P, r, q) {
   // a boathouse where the land comes down to the water near one end of the lake
   if (r() < 0.75) {
     for (let tries = 0; tries < 12; tries++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const atStart = r() < 0.5;
       const s = atStart ? r.range(24, 44) : seg.L - r.range(24, 44);
       const side = r() < 0.5 ? -1 : 1;
@@ -551,22 +599,26 @@ function planLake(site, P, r, q) {
   P.lake = true;
 }
 
-function planRidge(site, P, r, q) {
-  scatter(site, P, r, 'cairn', r.int(2, 5), 6.6, 26, { half: 0.9 });
-  stones(site, P, r, r.int(2, 4), 7, 40);
-  if (r() < 0.55) scatter(site, P, r, 'shrine', 1, 6.8, 9, { face: true, half: 1.0 });
-  if (r() < 0.4) scatter(site, P, r, 'bench', 1, 6.8, 9, { face: true, half: 1.0 });
-  fieldBounds(site, P, r, q, { runs: 1, walls: 1 });
+function* planRidge(site, P, r, q) {
+  yield* scatter(site, P, r, 'cairn', r.int(2, 5), 6.6, 26, { half: 0.9 });
+  yield* stones(site, P, r, r.int(2, 4), 7, 40);
+  if (r() < 0.55) yield* scatter(site, P, r, 'shrine', 1, 6.8, 9, { face: true, half: 1.0 });
+  if (r() < 0.4) yield* scatter(site, P, r, 'bench', 1, 6.8, 9, { face: true, half: 1.0 });
+  yield* fieldBounds(site, P, r, q, { runs: 1, walls: 1 });
 }
 
 // ------------------------------------------------------------------------------------------------ landmarks
-function landmarks(site, P, r, q) {
+function* landmarks(site, P, r, q) {
   const z = site.seg.zone;
   const seg = site.seg;
   const [sA, sB] = span(seg, true);
   if ((z === 'meadow' || z === 'ridge' || z === 'wheat') && r() < 0.14) {
     // a ring of standing stones on a rise
     for (let k = 0; k < 6; k++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const side = r() < 0.5 ? -1 : 1;
       const s = r.range(sA, Math.max(sA + 1, sB));
       const x = side * r.range(26, 55);
@@ -581,6 +633,10 @@ function landmarks(site, P, r, q) {
   if ((z === 'meadow' || z === 'orchard' || z === 'brook') && r() < 0.2) {
     // a great old tree, a swing hanging from it
     for (let k = 0; k < 6; k++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const side = r() < 0.5 ? -1 : 1;
       const s = r.range(sA, Math.max(sA + 1, sB));
       const x = side * r.range(12, 24);
@@ -595,6 +651,10 @@ function landmarks(site, P, r, q) {
   }
   if ((z === 'meadow' || z === 'wheat') && r() < 0.07) {
     for (let k = 0; k < 5; k++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
       const side = r() < 0.5 ? -1 : 1;
       const s = r.range(sA, Math.max(sA + 1, sB));
       const x = side * r.range(18, 34);
@@ -615,23 +675,54 @@ function landmarks(site, P, r, q) {
 const PLACES = { village: planVillage, meadow: planMeadow, orchard: planOrchard, brook: planBrook, wheat: planWheat, woods: planWoods, lake: planLake, ridge: planRidge };
 
 /** Decide everything that stands beside this stretch. */
-export function planStretch(ctx, seg, P, q) {
+/**
+ * Decide everything that stands beside this stretch (a generator: it yields whenever `clock` says its slice of the
+ * frame is spent). Registers the stretch's one land feature at the end.
+ */
+export function* planStretch(ctx, seg, P, q, clock) {
   const site = new Site(ctx, seg);
+  if (clock) site.clock = clock;
   const r = rng((ctx.terrain.seed * 2654435761 + seg.id * 97 + 13) >>> 0);
   const fn = PLACES[seg.zone] || planMeadow;
-  fn(site, P, r, q);
-  landmarks(site, P, r, q);
+  yield* fn(site, P, r, q);
+  yield* landmarks(site, P, r, q);
   P.feature = site.register();
   P.gaps = site.gaps;
-  void waterStyle;
+}
+
+/** The ground heights an item will ask for, fetched ahead (time-sliced) so building it is quick. */
+function* prefetch(it, ground, clock) {
+  let pts = null;
+  if (it.type === 'fence' || it.type === 'drywall') {
+    pts = [];
+    const step = it.type === 'fence' ? 2.4 : 1.0;
+    for (let i = 0; i + 1 < it.pts.length; i++) {
+      const [ax, az] = it.pts[i];
+      const [bx, bz] = it.pts[i + 1];
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / step));
+      for (let k = 0; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+    }
+  } else if (it.type === 'circle') {
+    pts = [];
+    for (let i = 0; i < 10; i++) pts.push([it.x + Math.cos(i * 0.7) * 6.2, it.z + Math.sin(i * 0.7) * 6.2]);
+  }
+  if (!pts) return;
+  for (const [x, z] of pts) {
+    ground(x, z);
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ building
 /** Write every planned item of a stretch. Yields between items. Returns nothing; chimney tops go into `tops`. */
-export function* buildItems(ctx, seg, P, b, ws, tops, ground, q) {
+export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
   const detail = q.detail;
   let k = 0;
   for (const it of P.items) {
+    yield* prefetch(it, ground, clock);
     switch (it.type) {
       case 'house': {
         const res = house(b, it, detail);
@@ -759,7 +850,10 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q) {
         break;
     }
     k++;
-    yield;
+    if (clock.over()) {
+      yield;
+      clock.start();
+    }
   }
   void k;
   void C;
