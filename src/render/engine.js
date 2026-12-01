@@ -398,6 +398,28 @@ export function createEngine(THREE, opts) {
       renderer.compile(finalScene, orthoCam);
       renderer.compile(vigScene, orthoCam);
     },
+    /**
+     * The same, but linked in parallel on the driver (KHR_parallel_shader_compile) without blocking the main
+     * thread: the first draw of a heavy shader otherwise stalls for seconds on integrated GPUs.
+     */
+    async compileAsync(scene, camera) {
+      if (typeof renderer.compileAsync !== 'function') {
+        this.compile(scene, camera);
+        return;
+      }
+      if (tier === 'A') renderer.setRenderTarget(target);
+      await renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(null);
+      await renderer.compileAsync(finalScene, orthoCam);
+      await renderer.compileAsync(vigScene, orthoCam);
+    },
+    /** Just the overlays (the loading screen): no scene draw, so nothing compiles before we ask it to. */
+    renderOverlay(overlays) {
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(0x33302e, 1);
+      renderer.clear(true, true, false);
+      if (overlays) for (const o of overlays) if (o && o.scene) renderer.render(o.scene, o.camera);
+    },
     info() {
       const i = renderer.info;
       return { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs ? i.programs.length : 0 };

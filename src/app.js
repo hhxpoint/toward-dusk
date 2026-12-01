@@ -102,6 +102,9 @@ export function createApp(platform) {
   let booting = true;
   let bootT = 0;
   let compiled = false;
+  let compiling = false;
+  let compileDone = false;
+  let dbgAt = 0;
 
   function finishBoot() {
     booting = false;
@@ -129,18 +132,48 @@ export function createApp(platform) {
         bootT += dt;
         // the sky's clouds and far country are painted once, a strip at a time, behind the loading screen
         const sky = world.ctx.sky;
-        const skyDone = !sky || sky.pump(10);
-        world.streamer.pump(params.fastboot ? 400 : 60);
+        const c0 = platform.now();
+        const skyDone = !sky || params.nobake || sky.pump(10);
+        const c1 = platform.now();
+        world.streamer.pump(params.fastboot ? 400 : 110);
+        const c2 = platform.now();
         world.update(1 / 60);
-        if (!compiled && world.streamer.settled(170)) {
-          engine.compile(world.scene, world.camera);
+        const c3 = platform.now();
+        if (params.debug && c3 - dbgAt > 400) {
+          dbgAt = c3;
+          platform.log('log', `[boot] f${stats.frames} bootT ${bootT.toFixed(1)} s110 ${world.streamer.settled(110)} s160 ${world.streamer.settled(160)} skyDone ${skyDone} compiled ${compiled} jobs ${world.streamer.stats.built} q ${world.streamer.stats.queued}`);
+        }
+        // boot waits only for the near ring: the rest of the view streams in while the title is up
+        if (!compiled && world.streamer.settled(110)) {
           compiled = true;
-        } else if (compiled && skyDone && world.streamer.settled(230)) {
+          compiling = true;
+          const cc = platform.now();
+          engine
+            .compileAsync(world.scene, world.camera)
+            // the sky's bake programs are heavy: link them in the background and let the dome start on its gradient
+            .then(() => {
+              if (world.ctx.sky && world.ctx.sky.compileAsync) world.ctx.sky.compileAsync();
+              return null;
+            })
+            .then(() => {
+              compiling = false;
+              compileDone = true;
+              if (params.debug) platform.log('log', `[boot] compileAsync ${Math.round(platform.now() - cc)}ms`);
+            })
+            .catch((err) => {
+              onError(err, 'compile');
+              compiling = false;
+              compileDone = true;
+            });
+        } else if (compileDone && world.streamer.settled(160)) {
           world.clearWarm();
           finishBoot();
         }
-        else if (bootT > 25) finishBoot(); // never hang on the loading screen
+        else if (bootT > 30 || (compiling && bootT > 22)) finishBoot(); // never hang on the loading screen
       } else {
+        // the sky's paint may still be finishing when the game starts: let it take a few ms a frame
+        const sk = world.ctx.sky;
+        if (sk && !sk.ready) sk.pump(7);
         if (pads && platform.pads) pads.poll(platform.pads());
         if (bot && (game.state === 'run' || game.state === 'intro')) {
           const a = bot.think(dt);
@@ -155,8 +188,12 @@ export function createApp(platform) {
         audio.update(dt, { game, world });
       }
       ui.update(dt);
+      // Behind the loading screen only the overlay is drawn: drawing the world here would compile every heavy
+      // shader synchronously on the first frame and freeze the page for seconds (the compile is asked for
+      // explicitly, in parallel, as soon as the near ring is built).
       engine.renderer.info.reset();
-      world.render([ui.overlay]);
+      if (booting) engine.renderOverlay([ui.overlay]);
+      else world.render([ui.overlay]);
     } catch (err) {
       onError(err, 'frame');
     }

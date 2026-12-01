@@ -20,14 +20,16 @@ export const BACK_EL = [-2.5 * RAD, 20 * RAD];
 export function bakeSizes(engine) {
   const big = engine.tier === 'A';
   const max = engine.caps.maxTex || 4096;
-  const cw = Math.min(max, big ? 4096 : 2048);
-  const bw = Math.min(max, big ? 8192 : 4096);
+  // Painted clouds and far country are low-frequency: half the resolution is invisible under the brush and the
+  // bake finishes in a fraction of the GPU time (a 4096x512 march is ~16x the cost of 2048x256).
+  const cw = Math.min(max, big ? 2048 : 1024);
+  const bw = Math.min(max, big ? 4096 : 2048);
   return {
     cloudW: cw,
     cloudH: cw / 8,
     backW: bw,
     backH: bw / 16,
-    ground: Math.min(max, big ? 4096 : 2048),
+    ground: Math.min(max, big ? 2048 : 1024),
   };
 }
 
@@ -198,7 +200,7 @@ export function createSkyBake(ctx) {
     }
     stats.compiled = Math.round(now() - stats.started);
     yield* draw('billow', billowStage, billow, 2);
-    const strips = engine.tier === 'A' ? 16 : 12;
+    const strips = engine.tier === "A" ? 6 : 5;
     const marchG = rt(sizes.cloudW, sizes.cloudH, false, false);
     const names = ['far', 'near'];
     for (let b = 0; b < 2; b++) {
@@ -241,6 +243,17 @@ export function createSkyBake(ctx) {
     sizes,
     stats,
     ready: false,
+    /**
+     * Link the bake's own programs in parallel (the boot compile does not see these scenes). Without this the
+     * generator sits in its "waiting for the compiler" loop for seconds before the first strip is drawn.
+     */
+    async compileAsync() {
+      if (typeof renderer.compileAsync !== 'function') {
+        for (const s of stages) renderer.compile(s.scene, cam);
+        return;
+      }
+      await Promise.all(stages.map((s) => renderer.compileAsync(s.scene, cam).catch(() => {})));
+    },
     /**
      * Advance the bake for about `ms` of this frame. Returns true once everything is painted.
      * `sync` (debug) waits for the GPU after each strip so the timings are true.

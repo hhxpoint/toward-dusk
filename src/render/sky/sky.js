@@ -224,6 +224,10 @@ export function createSky(ctx) {
     get ready() {
       return bake.ready;
     },
+    /** Link the bake's programs in parallel at boot (see bake.compileAsync). */
+    compileAsync() {
+      return bake.compileAsync();
+    },
     /** Advance the bake (behind the loading screen). Returns true when it is done. */
     pump(ms = 8) {
       if (bake.ready) return true;
