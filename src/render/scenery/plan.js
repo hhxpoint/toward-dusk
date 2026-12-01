@@ -41,7 +41,7 @@ function* planVillage(site, P, r, q) {
     if (site.fits(f.px, f.pz, 0, 3.6, 3.6, { gap: 0.3 })) {
       const y = clamp(site.heightAt(f.px, f.pz), seg.height(s) - 0.2, seg.height(s) + 0.6);
       site.take(f.px, f.pz, 0, 3.6, 3.6);
-      site.pad(f.px, f.pz, 0, 3.4, 3.4, { y, margin: 2.5 });
+      site.pad(f.px, f.pz, 0, 3.6, 3.6, { y, margin: 2.5, round: true });
       P.items.push({ type: 'fountain', x: f.px, y, z: f.pz, seed: r() });
       if (r() < 0.8) {
         const fb = site.at(s + 3.2, x - side * 2.6);
@@ -178,11 +178,20 @@ function* planVillage(site, P, r, q) {
       s += W + r.range(1.4, 6.5);
     }
   }
-  // a cat asleep on one of the yard walls
+  // a cat asleep on one of the yard walls (on the wall itself, not over its gate)
   if (walls.length && r() < 0.8) {
     const w = r.pick(walls);
-    const t = 0.25 + r() * 0.5;
-    P.items.push({ type: 'cat', x: w.ax + (w.bx - w.ax) * t, z: w.az + (w.bz - w.az) * t, y: w.y + w.h + 0.16, yaw: r() * TAU, seed: r() });
+    const len = Math.hypot(w.bx - w.ax, w.bz - w.az);
+    // the wall's solid runs, in its own x from its middle (yardWall: a gate of min(1.3, 0.4 len) at gateAt)
+    const gw = w.gate ? Math.min(1.3, len * 0.4) : 0;
+    const runs = gw ? [[-len / 2, w.gateAt - gw / 2], [w.gateAt + gw / 2, len / 2]] : [[-len / 2, len / 2]];
+    const run = runs.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+    if (run[1] - run[0] > 0.8) {
+      const lx = run[0] + (run[1] - run[0]) * (0.3 + 0.4 * r());
+      const t = lx / len + 0.5;
+      const along = Math.atan2(w.bx - w.ax, w.bz - w.az);
+      P.items.push({ type: 'cat', x: w.ax + (w.bx - w.ax) * t, z: w.az + (w.bz - w.az) * t, y: w.y + w.h + 0.16, yaw: along + (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.3, seed: r() });
+    }
   }
 }
 
@@ -241,7 +250,7 @@ function* windmillSpot(site, P, r, near) {
   if (!best) return;
   const yaw = site.faceRoad(best.s, best.x);
   site.take(best.px, best.pz, 0, 3.4, 3.4);
-  site.pad(best.px, best.pz, 0, 3.0, 3.0, { y: best.y, margin: 3 });
+  site.pad(best.px, best.pz, 0, 2.7, 2.7, { y: best.y, margin: 3, round: true });
   P.items.push({ type: 'windmill', x: best.px, y: best.y, z: best.pz, yaw: yaw + (r() - 0.5) * 0.5, seed: r(), near });
 }
 
@@ -316,7 +325,7 @@ function putAt(site, P, r, type, s, x, half, o = {}) {
     const yaw = o.face ? site.faceRoad(ss, xx) + (r() - 0.5) * (o.turn ?? 0.5) : r() * TAU;
     if (site.nearGap(ss, 3) || !site.fits(f.px, f.pz, yaw, half, half, { gap: 0.25, r: 0.3 })) continue;
     site.take(f.px, f.pz, yaw, half, half);
-    if (o.pad !== false) site.pad(f.px, f.pz, yaw, half * 0.8, half * 0.8, { margin: 0.3, clear: o.clear ?? true, grow: o.grow ?? 1 });
+    if (o.pad !== false) site.pad(f.px, f.pz, yaw, half * 0.8, half * 0.8, { margin: 0.3, clear: o.clear ?? true, grow: o.grow ?? 1, round: true });
     P.items.push({ type, x: f.px, z: f.pz, yaw, seed: r(), ...(o.extra || null) });
     return true;
   }
@@ -356,7 +365,7 @@ function* stonesAt(site, P, r, q, side, s) {
     const size = i < 2 ? r.range(0.45, 1.1) : r.range(0.16, 0.4);
     if (!site.fits(x, z, 0, size, size, { gap: 0.1, r: 0.2 })) continue;
     site.take(x, z, 0, size, size);
-    site.pad(x, z, 0, size * 0.8, size * 0.8, { margin: 0.2 });
+    site.pad(x, z, 0, size * 0.8, size * 0.8, { margin: 0.2, round: true });
     P.items.push({ type: 'stone', x, z, size, seed: r() });
   }
   yield;
@@ -382,7 +391,7 @@ function* stookFieldAt(site, P, r, q, side, s0, sB) {
       const f = site.at(s, x + (r() - 0.5) * 0.6);
       if (!site.fits(f.px, f.pz, 0, 0.6, 0.6, { gap: 0.2, r: 0.3 })) continue;
       site.take(f.px, f.pz, 0, 0.6, 0.6);
-      site.pad(f.px, f.pz, 0, 0.5, 0.5, { margin: 0.2 });
+      site.pad(f.px, f.pz, 0, 0.5, 0.5, { margin: 0.2, round: true });
       P.items.push({ type: 'stook', x: f.px, z: f.pz, seed: r() });
       P.stooks++;
       if (site.clock.over()) {
@@ -510,7 +519,7 @@ function* millOn(site, P, r, br) {
     const side = r() < 0.5 ? -1 : 1;
     const W = 6.5;
     const D = 5.5;
-    const off = c.half + 1.6 + D / 2;
+    const off = c.half + 2.3 + D / 2;
     const hx = c.x + c.nx * off * side;
     const hz = c.z + c.nz * off * side;
     // the house's long side along the brook, its front (+z) facing it
@@ -644,7 +653,7 @@ function* landmarks(site, P, r, q) {
       const f = site.at(s, x);
       if (!site.fits(f.px, f.pz, 0, 8.5, 8.5, { gap: 1, r: 1 })) continue;
       site.take(f.px, f.pz, 0, 9, 9);
-      site.pad(f.px, f.pz, 0, 7.6, 7.6, { margin: 0.5, clear: false, grow: 0.85 });
+      site.pad(f.px, f.pz, 0, 7.6, 7.6, { margin: 0.5, clear: false, grow: 0.85, round: true });
       P.items.push({ type: 'circle', x: f.px, z: f.pz, seed: r() });
       break;
     }
@@ -662,8 +671,8 @@ function* landmarks(site, P, r, q) {
       const f = site.at(s, x);
       if (!site.fits(f.px, f.pz, 0, 6, 6, { gap: 0.5, r: 0.5 })) continue;
       site.take(f.px, f.pz, 0, 6.5, 6.5);
-      site.pad(f.px, f.pz, 0, 1.6, 1.6, { margin: 0.5 });
-      site.pad(f.px, f.pz, 0, 6.5, 6.5, { margin: 0.5, clear: false, grow: 0.9 });
+      site.pad(f.px, f.pz, 0, 1.6, 1.6, { margin: 0.5, round: true });
+      site.pad(f.px, f.pz, 0, 6.5, 6.5, { margin: 0.5, clear: false, grow: 0.9, round: true });
       P.items.push({ type: 'greattree', x: f.px, z: f.pz, seed: r(), swing: r() < 0.85 });
       break;
     }

@@ -138,6 +138,7 @@ export class Site {
       clear: opts.clear ?? true,
       grow: opts.grow ?? 1,
       fringe: opts.fringe ?? 0.6,
+      round: !!opts.round,
     };
     this.pads.push(p);
     return p;
@@ -189,7 +190,7 @@ export class Site {
           const lz = p.s * dx + p.c * dz;
           const ex = Math.abs(lx) - p.hx;
           const ez = Math.abs(lz) - p.hz;
-          const d = Math.hypot(Math.max(ex, 0), Math.max(ez, 0));
+          const d = p.round ? Math.max(0, Math.sqrt(dx * dx + dz * dz) - p.hx) : Math.hypot(Math.max(ex, 0), Math.max(ez, 0));
           if (d > p.margin) continue;
           // (never fill in a brook's channel: where water stands, the land stays as the channel made it)
           if (p.y === p.y && !(out.water > out.y)) {
