@@ -17,7 +17,7 @@ import { PAINT_VERT, PAINT_FRAG, WATER_VERT, WATER_FRAG } from './shaders.js';
 import { Builder, toGeometries, K } from './geom.js';
 import { createSmoke } from './smoke.js';
 import { planBrook, waterStyle, groundReplica, WaterStore, brookRibbon, lakeNear, lakeChunk, boardwalk, lilies, waterDisc } from './water.js';
-import { planStretch, buildItems } from './plan.js';
+import { planStretch, buildItems, warmBuilders } from './plan.js';
 
 export function createScenery(ctx) {
   const THREE = ctx.THREE;
@@ -62,6 +62,12 @@ export function createScenery(ctx) {
     const wm = new THREE.Mesh(ws.geometry(THREE), waterMat);
     wm.renderOrder = 5;
     ctx.warm(wm);
+    // and the builders' code, so the first real village does not stall a frame while it compiles
+    try {
+      warmBuilders(new Builder(8192), new WaterStore(), q);
+    } catch (err) {
+      if (ctx.onError) ctx.onError(err, 'scenery:warm');
+    }
   }
 
   const live = new Set(); // brook channels planned and not yet dropped (the lake leaves their water alone)

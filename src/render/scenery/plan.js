@@ -881,3 +881,52 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
   void k;
   void C;
 }
+
+/**
+ * Build one of everything into a throwaway store (at load, behind the loading screen): the builders' code is then
+ * compiled by the time the first real stretch needs it, so that build does not stall a frame.
+ */
+export function warmBuilders(b, ws, q) {
+  const flat = () => 0;
+  const clock = { start() {}, over: () => false, label: '' };
+  const w = [WALLS[0], WALLS[3]];
+  const items = [
+    { type: 'house', x: 0, y: 0, z: 0, yaw: 0, w: 8, d: 7, storeys: 2, roof: 'side', wall: w[0], roofC: ROOFS[0], door: DOORS[1], shutter: SHUTTERS[0], shutters: true, boxes: true, seed: 0.3, smoke: true },
+    { type: 'house', x: 20, y: 0, z: 0, yaw: 1, w: 7, d: 6, storeys: 1, roof: 'front', wall: w[1], roofC: ROOFS[2], door: DOORS[2], shutter: SHUTTERS[1], shutters: false, boxes: true, seed: 0.6 },
+    { type: 'house', x: 40, y: 0, z: 0, yaw: 2, w: 9, d: 7, storeys: 2, roof: 'hip', wall: w[0], roofC: ROOFS[1], door: DOORS[3], shutter: SHUTTERS[2], shutters: true, boxes: false, seed: 0.8 },
+    { type: 'chapel', x: 60, y: 0, z: 0, yaw: 0, wall: w[0], roof: SLATE, seed: 0.2 },
+    { type: 'hut', x: 80, y: 0, z: 0, yaw: 0, seed: 0.4 },
+    { type: 'boathouse', x: 90, z: 0, floorY: 0.5, yaw: 0, seed: 0.5 },
+    { type: 'mill', x: 100, y: 0, z: 0, yaw: 0, w: 6.5, d: 5.5, wheel: { x: 100, y: 1, z: 5, R: 1.75, fx: 1, fz: 0, nx: 0, nz: 1 }, seed: 0.1 },
+    { type: 'fountain', x: 110, y: 0, z: 0, seed: 0.3 },
+    { type: 'yardwall', ax: 120, az: 0, bx: 125, bz: 0, y: 0, h: 1.6, gate: true, gateAt: 0, wall: w[0], roof: ROOFS[0], seed: 0.2 },
+    { type: 'laundry', ax: 130, az: 0, bx: 134, bz: 0, seed: 0.4 },
+    { type: 'cat', x: 140, y: 1, z: 0, yaw: 0, seed: 0.5 },
+    { type: 'bench', x: 141, z: 0, yaw: 0, seed: 0.5 },
+    { type: 'barrel', x: 142, z: 0, seed: 0.5 },
+    { type: 'fence', pts: [[150, 0], [160, 0], [160, 8]], seed: 0.3 },
+    { type: 'drywall', pts: [[170, 0], [180, 0], [180, 8]], seed: 0.3 },
+    { type: 'sheep', x: 190, z: 0, yaw: 0, seed: 0.2, scale: 1 },
+    { type: 'windmill', x: 200, y: 0, z: 0, yaw: 0, seed: 0.2, near: true },
+    { type: 'footbridge', ax: 210, az: 0, bx: 216, bz: 0, seed: 0.2 },
+    { type: 'scarecrow', x: 220, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'stook', x: 222, z: 0, seed: 0.2 },
+    { type: 'haystack', x: 226, z: 0, seed: 0.2 },
+    { type: 'ladder', x: 230, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'basket', x: 231, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'crate', x: 232, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'stump', x: 233, z: 0, seed: 0.2, axe: true },
+    { type: 'woodpile', x: 236, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'log', x: 240, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'stone', x: 244, z: 0, size: 0.8, seed: 0.2 },
+    { type: 'cairn', x: 246, z: 0, seed: 0.2 },
+    { type: 'shrine', x: 248, z: 0, yaw: 0, seed: 0.2 },
+    { type: 'jetty', ax: 250, az: 0, bx: 258, bz: 0, deckY: 0, seed: 0.2 },
+    { type: 'boat', x: 252, y: 0, z: 2, yaw: 0, seed: 0.2 },
+    { type: 'circle', x: 270, z: 0, seed: 0.2 },
+    { type: 'greattree', x: 290, z: 0, seed: 0.2, swing: true },
+  ];
+  const gen = buildItems(null, null, { items }, b, ws, [], flat, q, clock);
+  while (!gen.next().done);
+}
+
