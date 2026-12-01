@@ -63,7 +63,8 @@ export function createUI(ctx) {
       g.fillText(`${Math.floor(r.dist)} 米`, 24, 44);
       g.textAlign = 'right';
       g.fillText(`光 ${r.carry} · 灯 ${r.lit}`, W - 24, 44);
-      const hl = hourLabel(game.hour);
+      const shownHour = ctx.world && ctx.world.field ? ctx.world.field.hour : game.hour;
+      const hl = hourLabel(shownHour);
       g.textAlign = 'center';
       g.font = `400 ${Math.round(Math.min(W, H) * 0.03)}px ${serif}`;
       g.fillText(`${hl.name} ${hl.clock}${r.hatOn ? '' : ' · 帽子被吹走了'}`, W / 2, 40);

@@ -6,16 +6,18 @@
   "description": "一路向晚 · Toward Dusk — a hand-painted-film-style endless runner, drawn entirely in code (three.js). Web, desktop and WeChat mini-game.",
   "license": "MIT",
   "scripts": {
-    "dev": "vite --config web/vite.config.mjs --host 127.0.0.1 --port 5390 --strictPort",
-    "build:web": "vite build --config web/vite.config.mjs",
-    "test": "node --test tests/"
+    "dev": "node tools/serve.mjs . 5390",
+    "build": "node tools/build-web.mjs",
+    "build:desktop": "node tools/build-desktop.mjs",
+    "build:wechat": "node tools/build-wechat.mjs",
+    "test": "node --test",
+    "shot": "node tools/shot.mjs"
   },
   "dependencies": {
     "three": "0.162.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "playwright-core": "1.65.1",
-    "vite": "8.4.0"
+    "playwright-core": "1.65.1"
   }
 }
