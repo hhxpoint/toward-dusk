@@ -624,26 +624,28 @@ export function* lilies(b, seg, terrain, quality, clock) {
   const f = {};
   const S = {};
   const r = rng(seg.id * 977 + 3);
-  const clusters = Math.round((6 + r() * 5) * quality);
+  const clusters = Math.round((10 + r() * 6) * quality);
   for (let c = 0; c < clusters; c++) {
     if (clock.over()) {
       yield;
       clock.start();
     }
     const s = r.range(20, seg.L - 20);
-    const x = (r() < 0.5 ? -1 : 1) * r.range(6, 34);
+    // most of them near the boardwalk, where he sees them; some further out
+    const x = (r() < 0.5 ? -1 : 1) * (r() < 0.6 ? r.range(6.5, 14) : r.range(14, 36));
     seg.frame(s, x, f);
     const cx = f.px;
     const cz = f.pz;
-    const n = r.int(4, 12);
+    const n = r.int(6, 16);
+    const spread = r.range(2.2, 4.2);
     for (let i = 0; i < n; i++) {
       const a = r() * Math.PI * 2;
-      const d = Math.sqrt(r()) * 3.2;
+      const d = Math.sqrt(r()) * spread;
       const px = cx + Math.cos(a) * d;
       const pz = cz + Math.sin(a) * d;
       const sm = terrain.sample(px, pz, S);
       if (!(sm.water > sm.y + 0.2) || sm.dist < CFG.pathHalf + 1.2) continue;
-      const rad = r.range(0.22, 0.48);
+      const rad = r.range(0.26, 0.58);
       const y = sm.water + 0.025;
       b.ground(-1e4).seedOf(r());
       b.place(px, y, pz, r() * 6.28);
@@ -658,7 +660,7 @@ export function* lilies(b, seg, terrain, quality, clock) {
         b.vert(Math.cos(ang) * rad, 0, Math.sin(ang) * rad, 0, 1, 0, 1, Math.cos(ang) * rad, Math.sin(ang) * rad);
       }
       for (let k = 0; k < seg2; k++) b.tri(c0, c0 + 2 + k, c0 + 1 + k);
-      if (r() < 0.22) {
+      if (r() < 0.28) {
         b.paint(r() < 0.6 ? C.fWhite : C.fPink, K.FLOWER, 0);
         for (let k = 0; k < 6; k++) {
           const ang = (k / 6) * Math.PI * 2;

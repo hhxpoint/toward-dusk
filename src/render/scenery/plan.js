@@ -595,6 +595,24 @@ function* planLake(site, P, r, q) {
       break;
     }
   }
+  // a rowing boat or two tied up alongside the boardwalk itself, clear of the lanterns, lying along it
+  const moored = r.int(1, 3);
+  for (let k = 0, tries = 0; k < moored && tries < 10; tries++) {
+    const s = r.range(30, seg.L - 30);
+    if (site.nearGap(s, 8) || site.lanterns.some((l) => Math.abs(l.s - s) < 6)) continue;
+    const side = r() < 0.5 ? -1 : 1;
+    const x = side * (EDGE + 1.25);
+    const p = site.at(s, x);
+    const w = terrain.sample(p.px, p.pz, S);
+    if (!(w.water > w.y + 0.3)) continue;
+    let clash = false;
+    for (const t of site.taken) if (Math.hypot(t.x - p.px, t.z - p.pz) < 2.4 + Math.hypot(t.hx, t.hz)) clash = true;
+    if (clash) continue;
+    const yaw = site.at(s + 1, x);
+    site.take(p.px, p.pz, 0, 1.2, 1.2);
+    P.items.push({ type: 'boat', x: p.px, y: w.water, z: p.pz, yaw: Math.atan2(yaw.px - p.px, yaw.pz - p.pz) + (r() < 0.5 ? Math.PI : 0) + (r() - 0.5) * 0.12, seed: r() });
+    k++;
+  }
   // a boathouse where the land comes down to the water near one end of the lake
   if (r() < 0.75) {
     for (let tries = 0; tries < 12; tries++) {
