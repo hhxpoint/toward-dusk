@@ -28,10 +28,10 @@ export const PAINT = {
   hedge: [[0.14, 0.37, 0.1], [0.035, 0.13, 0.09]],
   willow: [[0.46, 0.62, 0.22], [0.14, 0.27, 0.16]],
   reed: [[0.56, 0.6, 0.28], [0.22, 0.27, 0.18]],
-  hay: [[0.88, 0.67, 0.27], [0.46, 0.31, 0.22]],
-  hayDark: [[0.66, 0.47, 0.17], [0.32, 0.21, 0.16]],
-  straw: [[0.93, 0.77, 0.38], [0.5, 0.38, 0.28]],
-  wheat: [[0.95, 0.74, 0.3], [0.52, 0.36, 0.22]],
+  hay: [[0.9, 0.68, 0.26], [0.6, 0.38, 0.16]],
+  hayDark: [[0.7, 0.48, 0.16], [0.42, 0.25, 0.12]],
+  straw: [[0.95, 0.78, 0.36], [0.64, 0.45, 0.22]],
+  wheat: [[0.96, 0.74, 0.28], [0.64, 0.42, 0.17]],
   // fruit and flowers
   apple: [[0.78, 0.1, 0.06], [0.38, 0.04, 0.07]],
   appleGold: [[0.92, 0.66, 0.12], [0.5, 0.3, 0.1]],
@@ -78,6 +78,14 @@ export const PAINT = {
   // signposts
   board: [[0.86, 0.77, 0.58], [0.44, 0.39, 0.4]],
 };
+
+// Props are mostly seen from their shaded side (he runs toward the evening sun): give every shade paint a little
+// more colour than a plain darkening, so a crate stays wooden and a haystack golden in its own shadow.
+for (const k of Object.keys(PAINT)) {
+  const sh = PAINT[k][1];
+  const l = (sh[0] + sh[1] + sh[2]) / 3;
+  PAINT[k][1] = [l + (sh[0] - l) * 1.3, l + (sh[1] - l) * 1.3, l + (sh[2] - l) * 1.3].map((v) => Math.max(0.004, v * 1.08));
+}
 
 /** The colours of the places, for the signposts' arrow tips. */
 export const ZONE_COLOR = {

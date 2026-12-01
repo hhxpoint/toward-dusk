@@ -107,10 +107,23 @@ void main() {
   sh *= 1.0 + dab * 0.08;
   float open = cloudAt(vWorld.xz, p);
   vec3 col = celPaint(lit, sh, N, open);
+  vec3 Vn = normalize(V);
+  float edge = 1.0 - clamp(dot(N, Vn), 0.0, 1.0);
+  // he runs toward the evening sun, so most of what he meets shows its shaded side: the sun behind a thing
+  // catches its rim in a clean warm line (a painter's contre-jour), and the warm ground bounces light up under it
+  float back = smoothstep(-0.15, 0.65, dot(-Vn, uSunDir)) * open * (1.0 - uNight);
+  float rimS = smoothstep(0.55, 0.8, edge) * back;
+  col += lit * uSunColor * rimS * 0.5;
+  col += sh * uBounceColor * (0.6 - 0.4 * N.y) * 1.6;
   // night: the moon's cool light still finds the edges, so the road's things keep their shapes
-  float rim = pow(1.0 - clamp(dot(N, normalize(V)), 0.0, 1.0), 3.0);
+  float rim = pow(edge, 3.0);
   col += sh * vec3(0.16, 0.2, 0.34) * rim * uNight;
   col += lit * lampLight(vWorld);
+  // the painted contact shadow at the foot of things standing on the road or the grass
+  if (vUv.x < 0.0) {
+    float foot = 1.0 - smoothstep(0.0, 0.3, vWorld.y - vUv.y);
+    col *= 1.0 - 0.42 * foot * foot;
+  }
   col += vEmit;
   gl_FragColor = outColor(applyFog(col, vWorld), uId);
 }

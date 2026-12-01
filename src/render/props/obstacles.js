@@ -354,42 +354,72 @@ function post(b, x, h, rnd, paint = PAINT.bark, r = 0.08) {
   b.pop();
 }
 
-/** Leaf clusters along a branch polyline, hanging a little, with optional fruit (sway in the wind). */
+/**
+ * Leaf masses along a branch polyline: soft clumps (painted lighter on top, sway in the wind) with a few loose leaf
+ * cards at their edges for a ragged silhouette, and optional fruit hanging under them. Nothing comes below the
+ * duck line (opts.floor, default UNDER) when the branch is a slide's.
+ */
 function foliage(b, pts, rnd, seed, opts = {}) {
-  const per = opts.per ?? 5;
   const leafP = opts.paint || PAINT.leaf;
+  const floor = opts.floor ?? UNDER;
+  const size = opts.size ?? 0.26;
+  const every = opts.every ?? size * 1.25;
+  let k = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const c = pts[i + 1];
-    for (let k = 0; k < per; k++) {
-      const t = rnd();
+    const segLen = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+    const n = Math.max(1, Math.round(segLen / every));
+    for (let j = 0; j < n; j++) {
+      const t = (j + 0.5 + (rnd() - 0.5) * 0.4) / n;
+      const r = size * (0.75 + rnd() * 0.5);
       const x = a[0] + (c[0] - a[0]) * t;
-      const y = a[1] + (c[1] - a[1]) * t;
-      const z = a[2] + (c[2] - a[2]) * t;
-      b.misc[1] = rnd() * TAU;
-      b.use(rnd() < 0.3 ? tone(leafP, 1.18) : rnd() < 0.5 ? tone(leafP, 0.85) : leafP);
-      b.push().t(x, y + 0.04, z).ry(rnd() * TAU).rx(-0.3 + rnd() * 0.5);
-      b.leaf(0.2 + rnd() * 0.12, 0.1 + rnd() * 0.05, 0.3, 0.7);
+      const z = a[2] + (c[2] - a[2]) * t + (rnd() - 0.5) * 0.12;
+      const y = Math.max(floor + r * 0.72, a[1] + (c[1] - a[1]) * t + r * (0.25 + rnd() * 0.3));
+      const ph = rnd() * TAU;
+      b.misc[1] = ph;
+      b.push().t(x, y, z);
+      b.blob({
+        r,
+        squash: 0.72,
+        lump: 0.45,
+        lumpF: 2.2,
+        seed: seed + k++ * 7,
+        detail: 1,
+        paintFn: (px, py, pz, nx, ny) => {
+          const p = mixP(tone(leafP, 0.78), tone(leafP, 1.22), Math.min(1, Math.max(0, 0.5 + ny * 0.5 + py / r * 0.2)));
+          return [p[0], p[1], 0.55];
+        },
+      });
+      // a few leaves sticking out of it
+      for (let q = 0; q < (opts.cards ?? 3); q++) {
+        const ang = rnd() * TAU;
+        b.use(rnd() < 0.5 ? tone(leafP, 1.15) : leafP);
+        b.push().t(Math.cos(ang) * r * 0.8, (rnd() - 0.3) * r * 0.6, Math.sin(ang) * r * 0.8).ry(-ang + Math.PI / 2).rx(-0.2 + rnd() * 0.4);
+        b.leaf(0.16 + rnd() * 0.08, 0.09, 0.3, 0.8);
+        b.pop();
+      }
       b.pop();
     }
     if (opts.fruit) {
-      for (let k = 0; k < (opts.fruitPer ?? 2); k++) {
+      for (let q = 0; q < (opts.fruitPer ?? 2); q++) {
         const t = rnd();
         const x = a[0] + (c[0] - a[0]) * t;
         const y = a[1] + (c[1] - a[1]) * t;
         const z = a[2] + (c[2] - a[2]) * t;
-        const r = 0.075;
+        const r = 0.085;
         // fruit hangs below the bough but never below the duck line
-        const fy = Math.max(UNDER + r + 0.02, y - 0.1 - rnd() * 0.08);
+        const fy = Math.max(floor + r + 0.02, y - 0.08 - rnd() * 0.08);
         b.use(opts.fruit[Math.floor(rnd() * opts.fruit.length)]);
-        b.push().t(x, fy, z + (rnd() - 0.5) * 0.15);
-        b.ellipsoid(r, r * 0.95, r, 7, 4);
+        b.push().t(x, fy, z + (rnd() < 0.5 ? -1 : 1) * (0.12 + rnd() * 0.1));
+        b.ellipsoid(r, r * 0.95, r, 8, 5);
+        b.use(PAINT.woodDark);
+        b.tube([[0, r * 0.8, 0], [0.01, r + 0.06, 0]], 0.008, 3);
         b.pop();
       }
     }
   }
   b.misc[1] = 0;
-  void seed;
 }
 
 /** A crooked branch across from post to post at height y (its underside at UNDER). */
@@ -416,7 +446,7 @@ function branchArch(b, sp, rnd, seed) {
   // a second, thinner branch twined over it
   const pts2 = pts.map((p, i) => [p[0], p[1] + 0.12 + Math.sin(i * 1.7) * 0.04, p[2] + 0.04]);
   b.tube(pts2, 0.04, 5);
-  foliage(b, pts2, rnd, seed, { per: 6, paint: PAINT.leaf });
+  foliage(b, pts2, rnd, seed, { paint: PAINT.leaf, size: 0.24 });
   // wild roses
   for (let i = 0; i < Math.round(P * 3); i++) {
     const p = pts2[Math.floor(rnd() * pts2.length)];
@@ -460,7 +490,7 @@ function trellisArch(b, sp, rnd, seed) {
     b.use(white);
     b.tube(pts, 0.03, 5);
     // roses climb all over the arch
-    foliage(b, pts, rnd, seed, { per: 4, paint: PAINT.leafDark });
+    foliage(b, pts, rnd, seed, { paint: PAINT.leafDark, size: 0.13, every: 0.24, cards: 1 });
     for (let i = 0; i < pts.length; i++) {
       if (rnd() < 0.35) continue;
       b.use(i % 3 ? PAINT.rose : PAINT.blossom);
@@ -473,7 +503,7 @@ function trellisArch(b, sp, rnd, seed) {
   for (const sx of [-1, 1]) {
     const pts = [];
     for (let i = 0; i <= 5; i++) pts.push([sx * (P + 0.02), 0.15 + i * 0.3, 0.17 * (i % 2 ? 1 : -1)]);
-    foliage(b, pts, rnd, seed + 3, { per: 4, paint: PAINT.leafDark });
+    foliage(b, pts, rnd, seed + 3, { paint: PAINT.leafDark, size: 0.12, every: 0.2, cards: 1, floor: 0 });
     for (let i = 1; i < pts.length; i++) {
       b.use(PAINT.rose);
       b.push().t(pts[i][0], pts[i][1], pts[i][2] * 1.2);
@@ -509,8 +539,8 @@ function laden(b, sp, rnd, seed) {
     b.tube([p, q], [0.045, 0.02], 4);
     tw.push(p, q);
   }
-  foliage(b, pts, rnd, seed, { per: 7, paint: PAINT.leaf, fruit, fruitPer: 3 });
-  foliage(b, tw, rnd, seed + 1, { per: 3, paint: PAINT.leafLight, fruit, fruitPer: 1 });
+  foliage(b, pts, rnd, seed, { paint: PAINT.leaf, size: 0.3, fruit, fruitPer: 4 });
+  foliage(b, tw, rnd, seed + 1, { paint: PAINT.leafLight, size: 0.2, fruit, fruitPer: 1 });
 }
 
 /** Brook: a curtain of willow strands from a leaning willow's bough. */
@@ -552,7 +582,7 @@ function willow(b, sp, rnd, seed) {
     b.tube(sp2, [0.035, 0.05, 0.055, 0.05, 0.03], 4, { sway: sw });
   }
   b.misc[1] = 0;
-  foliage(b, pts, rnd, seed, { per: 4, paint: PAINT.willow });
+  foliage(b, pts, rnd, seed, { paint: PAINT.willow, size: 0.2, cards: 2 });
 }
 
 /** Village: a washing line with sheets and shirts down to the duck line, fluttering. */
@@ -626,19 +656,13 @@ function lowTrunk(b, sp, rnd, seed, leafy) {
   if (leafy) {
     const pts = crookedBar(b, -P - 0.1, P + 0.1, y, r, rnd);
     const pts2 = crookedBar(b, -P, P, y + 0.4, 0.06, rnd);
-    foliage(b, pts, rnd, seed, { per: 9, paint: PAINT.leafDark });
-    foliage(b, pts2, rnd, seed + 1, { per: 6, paint: PAINT.leaf });
+    foliage(b, pts, rnd, seed, { paint: PAINT.leafDark, size: 0.3 });
+    foliage(b, pts2, rnd, seed + 1, { paint: PAINT.leaf, size: 0.26 });
   } else {
     b.push().t(0, y - r, 0).ry((rnd() - 0.5) * 0.06);
     log(b, P * 2 + 0.7, r, seed, { stubs: 2, moss: 0.8, seg: 10 });
     b.pop();
-    // ivy trailing from it
-    b.misc[0] = 0;
-    for (let i = 0; i < Math.round(P * 2); i++) {
-      const x = -P + rnd() * P * 2;
-      const pts = [[x, y - r * 0.6, r * 0.8], [x + 0.03, y - r - 0.1, r * 0.9]];
-      foliage(b, pts, rnd, seed + i, { per: 2, paint: PAINT.leafDark });
-    }
+    void 0;
   }
 }
 
