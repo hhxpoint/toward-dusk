@@ -79,7 +79,7 @@ export function createScenery(ctx) {
     }
     return false;
   };
-  const stats = { ms: 0, planMs: 0, planSlice: 0, maxStep: 0 };
+  const stats = { ms: 0, planMs: 0, planSlice: 0, maxStep: 0, maxWhere: "", steps: 0, slow: 0 };
   // time slices: planning runs a little each frame (the stretches it plans are ~1 km ahead); building steps through
   // the streamer's budget, each step stopping when its slice is spent
   const clock = {
@@ -103,6 +103,8 @@ export function createScenery(ctx) {
       const t = now();
       const r = gen.next();
       const dt = now() - t;
+      stats.steps++;
+      if (dt > 4) stats.slow++;
       if (dt > stats.maxStep) {
         stats.maxStep = dt;
         stats.maxWhere = clock.label;
@@ -334,6 +336,8 @@ export function createScenery(ctx) {
       stats.planMs = 0;
       stats.planSlice = 0;
       stats.maxStep = 0;
+      stats.steps = 0;
+      stats.slow = 0;
     },
 
     stats() {
@@ -354,6 +358,8 @@ export function createScenery(ctx) {
         pending: pending.length,
         maxStepMs: Math.round(stats.maxStep * 100) / 100,
         maxWhere: stats.maxWhere,
+        steps: stats.steps,
+        slowSteps: stats.slow,
       };
     },
   };
