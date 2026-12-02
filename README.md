@@ -64,3 +64,12 @@ URL 参数：`seed`、`hour`（强制天色）、`autoplay=1`（机器代跑）�
 
 代码 MIT，见 [LICENSE](LICENSE)。画法参考 Patch 的 *painted valley*（经 [hhxpoint/healing](https://github.com/hhxpoint/healing)，
 代码 MIT / 内容 CC0），详见 [docs/CREDITS.md](docs/CREDITS.md)。
+
+<!-- project-chart:start -->
+
+## Project Composition
+
+<a href="assets/project-composition.svg"><img src="assets/project-composition.svg" alt="File type composition of hhxpoint/toward-dusk" width="100%"></a>
+
+<sub>100 files by type · snapshot 2026-12-02</sub>
+<!-- project-chart:end -->
