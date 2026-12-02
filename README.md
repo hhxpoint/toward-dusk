@@ -60,11 +60,6 @@ URL 参数：`seed`、`hour`（强制天色）、`autoplay=1`（机器代跑）�
 工程契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，玩法设计见 [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md)，
 每一步做了什么见 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
-## 许可
-
-代码 MIT，见 [LICENSE](LICENSE)。画法参考 Patch 的 *painted valley*（经 [hhxpoint/healing](https://github.com/hhxpoint/healing)，
-代码 MIT / 内容 CC0），详见 [docs/CREDITS.md](docs/CREDITS.md)。
-
 <!-- project-chart:start -->
 
 ## Project Composition
@@ -73,3 +68,9 @@ URL 参数：`seed`、`hour`（强制天色）、`autoplay=1`（机器代跑）�
 
 <sub>100 files by type · snapshot 2026-12-02</sub>
 <!-- project-chart:end -->
+
+## 许可
+
+代码 MIT，见 [LICENSE](LICENSE)。画法参考 Patch 的 *painted valley*（经 [hhxpoint/healing](https://github.com/hhxpoint/healing)，
+代码 MIT / 内容 CC0），详见 [docs/CREDITS.md](docs/CREDITS.md)。
+
