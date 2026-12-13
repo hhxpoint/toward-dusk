@@ -167,6 +167,7 @@ export class TileBand {
       }
     const base = Math.floor(hmin);
     let gmax = 0;
+    let cmax = 0;
     const out = t.grid;
     const crop = g.crop;
     for (let j = 0; j <= n; j++)
@@ -179,6 +180,7 @@ export class TileBand {
         const hc = Math.round((h - base) * 100) + H_OFF;
         out[q * 2] = hc * 64 + Math.round(clamp01(gr) * 63);
         const cr = crop ? crop[k] : 0;
+        if (cr > cmax) cmax = cr;
         out[q * 2 + 1] = Math.round(clamp01(cr) * 63) * 262144 + Math.round(clamp01(g.paint[k * 4 + 1]) * 63) * 4096 + Math.round(clamp01(g.paint[k * 4 + 2]) * 63) * 64 + Math.round(clamp01(g.paint[k * 4 + 3]) * 63);
       }
     t.tile.set(x0, z0, size, base);
@@ -193,6 +195,7 @@ export class TileBand {
     const cells = this.cells || 64;
     t.seed.set(Math.floor(r1 * cells) / cells, Math.floor(r2 * cells) / cells, r3, (h >>> 7) & 1);
     t.gmax = gmax;
+    t.cmax = cmax;
     t.x0 = x0;
     t.z0 = z0;
     t.cx = x0 + size / 2;
@@ -261,7 +264,7 @@ export class TileBand {
             t.key = key;
           }
           t.seen = f;
-          if (t.gmax <= 0.02 && !this.keepBare) {
+          if (this.keep ? !this.keep(t) : t.gmax <= 0.02 && !this.keepBare) {
             t.mesh.visible = false;
             continue;
           }

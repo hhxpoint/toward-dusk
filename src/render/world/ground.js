@@ -9,7 +9,7 @@
 // It leaves the chunk's height/paint grid on the chunk for the grass, trees and props to read without sampling the
 // terrain again, plus (for the plants) the share of each place at every point and the wheat-crop mask.
 
-import { makeMaterial, GLSL_SLOPE, GLSL_DIRT } from '../materials.js';
+import { makeMaterial, GLSL_SLOPE, GLSL_DIRT, blendPresets } from '../materials.js';
 import { makeSample } from './terrain.js';
 import { CHUNK } from './stream.js';
 import { CFG } from '../../core/config.js';
@@ -173,16 +173,30 @@ void main() {
   vec3 stubble = mix(vec3(0.5, 0.39, 0.16), vec3(0.62, 0.5, 0.22), noiseAt(p / 4.0).r) * (0.85 + 0.3 * noiseAt(p / 1.0 + 0.4).g);
   stubble *= mix(0.62, 1.0, smoothstep(10.0, 60.0, dist));
   green = mix(green, stubble, smoothstep(0.1, 0.6, crop));
+  // far off, where the last stalks have thinned out, the field itself is the gold of the ears, rippling in the gusts
+  float canopy = smoothstep(46.0, 86.0, dist) * smoothstep(0.35, 0.75, crop);
+  vec3 gold = mix(vec3(0.8, 0.62, 0.24), vec3(0.92, 0.75, 0.33), noiseAt(p / 6.0).r) * (0.94 + 0.12 * gustAt(p) * min(uWind.z / 6.0, 1.0));
+  green = mix(green, gold, canopy);
   // the forest floor: last year's leaves, moss in patches, darker under the canopy
   float leafN = noiseAt(p / 2.0 + 0.13).r * 0.6 + noiseAt(p / 0.5).g * 0.4;
   vec3 litter = mix(vec3(0.2, 0.12, 0.05), vec3(0.32, 0.2, 0.08), smoothstep(0.35, 0.65, leafN));
   litter = mix(litter, vec3(0.42, 0.26, 0.08), step(0.72, leafN) * 0.6);
   vec3 moss = meadowGreen(0.42 + dab * 0.6) * vec3(0.9, 1.0, 0.85);
   vec3 floorC = mix(litter, moss, smoothstep(0.45, 0.6, noiseAt(p / 16.0 + 0.5).b + dab * 0.4));
-  green = mix(green, floorC, smoothstep(0.25, 0.75, woods) * mix(0.8, 0.5, farK));
+  green = mix(green, floorC, smoothstep(0.25, 0.75, woods) * mix(0.92, 0.6, farK));
   // the ridge: grey stones breaking through the short turf
   float stone = smoothstep(0.62, 0.66, noiseAt(p / 8.0 + 0.71).b + noiseAt(p / 2.0).r * 0.25) * ridge;
   green = mix(green, vec3(0.42, 0.41, 0.38) * (0.85 + 0.3 * noiseAt(p / 1.0).g), stone * 0.85);
+  // the escarpment under the ridge road: where the land falls away steeply the turf gives way to bare rock in beds,
+  // with grass still clinging to the ledges
+  float cliff = smoothstep(0.9, 0.68, N.y);
+  if (cliff > 0.0) {
+    float bed = noiseAt(vec2(vWorld.y * 0.55 + noiseAt(p / 24.0).r * 1.4, 0.37)).g;
+    vec3 rock = mix(vec3(0.3, 0.29, 0.3), vec3(0.5, 0.45, 0.39), bed);
+    rock *= 0.8 + 0.34 * noiseAt(p / 2.0 + vWorld.y * 0.3).r;
+    float ledge = smoothstep(0.55, 0.75, noiseAt(p / 6.0 + 0.3).b) * (1.0 - smoothstep(0.8, 0.62, N.y));
+    green = mix(green, rock, cliff * (1.0 - ledge * 0.55));
+  }
   // the village: shorter, tended grass, a touch lighter
   green *= mix(vec3(1.0), vec3(1.05, 1.06, 0.96), village * 0.6);
   // under the blades, near the eye, the ground is the shade between them
@@ -198,7 +212,7 @@ void main() {
   dirt = mix(rim, dirt * vec3(0.62, 0.6, 0.66), wet * 0.6);
   green = mix(green, green * vec3(0.78, 0.86, 0.9), wet * 0.4);
   float shade = cloudAt(vWorld.xz, p) * slopeSun(rel) * treeShade(p);
-  float isGreen = smoothstep(0.08, 0.4, g);
+  float isGreen = max(smoothstep(0.08, 0.4, g), cliff);
   vec3 col = mix(dirt * dirtLight(shade), green * meadowLight(shade), isGreen);
   col += mix(dirt, green, isGreen) * lampLight(vWorld);
   col = applyFog(col, vWorld);
@@ -207,8 +221,42 @@ void main() {
 }
 `;
 
-export function createGround(ctx) {
-  const THREE = ctx.THREE;
+// The valley mist under the ridge road: one soft sheet per chunk, lying below the crest. It only shows where the
+// land has dropped under it, thins out toward the rock so the cliff still reads, and breaks into wisps over the
+// valley floor.
+const MIST_VERT = /* glsl */ `
+attribute vec2 aMist; // depth of the land under the sheet (m), the ridge's share here
+varying vec3 vWorld;
+varying vec2 vMist;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  vMist = aMist;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+const MIST_FRAG = /* glsl */ `
+uniform vec3 uCloudLit, uCloudShadeC, uGlow;
+varying vec3 vWorld;
+varying vec2 vMist;
+void main() {
+  float depth = vMist.x;
+  if (depth <= 0.0) discard;
+  vec2 p = wxz(vWorld);
+  float w = noiseAt(p / 64.0 + uWindScroll * 0.0006).r * 0.6 + noiseAt(p / 32.0 + 0.4).g * 0.4;
+  float wisp = smoothstep(0.34, 0.58, w);
+  // thin where the land has only just dropped under it, a broken sea of cloud over the valley floor
+  float a = vMist.y * smoothstep(3.0, 26.0, depth) * mix(0.14, 0.72, wisp);
+  vec3 col = mix(uFogColor, uCloudLit, 0.3 + 0.3 * wisp);
+  col = mix(col, uCloudShadeC, (1.0 - wisp) * 0.22);
+  vec3 dir = normalize(vWorld - uCamPos);
+  col += uGlow * pow(max(dot(dir, uSunDir), 0.0), 5.0) * 0.35;
+  gl_FragColor = mixOut(applyFog(col, vWorld), a);
+}
+`;
+
+export function createGround(ctx) {  const THREE = ctx.THREE;
   const paint = getPaint(ctx);
   const shade = getShade(ctx);
   const q = ctx.engine.quality;
@@ -225,6 +273,20 @@ export function createGround(ctx) {
       ...shade.uniforms,
     },
   });
+  const sky = ctx.field.skyUniforms;
+  const mistMat = makeMaterial(ctx, {
+    vertexShader: MIST_VERT,
+    fragmentShader: MIST_FRAG,
+    uniforms: { uCloudLit: sky.uCloudLit, uCloudShadeC: sky.uCloudShadeC, uGlow: sky.uGlow },
+    side: THREE.DoubleSide,
+    ...blendPresets(THREE).MIX,
+  });
+  {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0, 0.01]), 3));
+    g.setAttribute('aMist', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, 0, 0]), 2));
+    ctx.warm(new THREE.Mesh(g, mistMat));
+  }
   // one index buffer for every chunk
   const indices = [];
   for (let j = 0; j < N; j++)
@@ -280,6 +342,7 @@ export function createGround(ctx) {
       const V = (N + 1) * (N + 1);
       const paint = new Float32Array(V * 4);
       const water = new Float32Array(V);
+      const mist = new Float32Array(V);
       const dist = new Float32Array(V);
       const crop = new Float32Array(V);
       const zone = new Float32Array(V * 4);
@@ -297,6 +360,7 @@ export function createGround(ctx) {
             paint[k * 4 + 2] = s.dry;
             paint[k * 4 + 3] = s.wet;
             water[k] = s.water;
+            mist[k] = s.mist;
             dist[k] = s.dist;
             lattice(ZL, (i - 1) * STEP, (j - 1) * STEP, zl);
             // wheat stands in its fields, never near the road, never on blocked or bare ground
@@ -344,6 +408,56 @@ export function createGround(ctx) {
       mesh.updateMatrix();
       mesh.name = 'ground';
       ch.group.add(mesh);
+      // the valley mist under the ridge road: a coarse sheet at the height the terrain hands back, kept only where
+      // the land has dropped under it
+      {
+        const MS = 4;
+        const MV = N / MS + 1;
+        const mp = [];
+        const ma = [];
+        const mi = [];
+        const vid = new Int32Array(MV * MV).fill(-1);
+        const vert = (ci, cj) => {
+          const id = cj * MV + ci;
+          if (vid[id] < 0) {
+            const k = cj * MS * (N + 1) + ci * MS;
+            vid[id] = mp.length / 3;
+            mp.push(ci * MS * STEP, mist[k], cj * MS * STEP);
+            ma.push(mist[k] - pos[k * 3 + 1], zone[k * 4 + 3]);
+          }
+          return vid[id];
+        };
+        for (let cj = 0; cj < MV - 1; cj++)
+          for (let ci = 0; ci < MV - 1; ci++) {
+            let deep = 0;
+            let share = 0;
+            for (let b = 0; b < 4; b++) {
+              const k = (cj + (b >> 1)) * MS * (N + 1) + (ci + (b & 1)) * MS;
+              deep = Math.max(deep, mist[k] - pos[k * 3 + 1]);
+              share = Math.max(share, zone[k * 4 + 3]);
+            }
+            if (deep <= 0.05 || share < 0.03) continue;
+            const a = vert(ci, cj);
+            const b = vert(ci + 1, cj);
+            const c = vert(ci, cj + 1);
+            const d = vert(ci + 1, cj + 1);
+            mi.push(a, c, b, b, c, d);
+          }
+        if (mi.length) {
+          const mg = new THREE.BufferGeometry();
+          mg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(mp), 3));
+          mg.setAttribute('aMist', new THREE.BufferAttribute(new Float32Array(ma), 2));
+          mg.setIndex(mi);
+          mg.computeBoundingSphere();
+          const mm = new THREE.Mesh(mg, mistMat);
+          mm.position.set(ch.x0, 0, ch.z0);
+          mm.matrixAutoUpdate = false;
+          mm.updateMatrix();
+          mm.name = 'mist';
+          mm.renderOrder = 6;
+          ch.group.add(mm);
+        }
+      }
       shade.touchRegion(ch.x0, ch.z0);
       // the grid the other modules read (heights at vertices; paint masks; water level, -Infinity if dry)
       ch.grid = {
@@ -354,6 +468,7 @@ export function createGround(ctx) {
         heights: pos, // stride 3, y at [k*3+1]
         paint, // growth, flowers, dry, wet per vertex
         water,
+        mist, // height of the valley mist's sheet here (-1e9: none)
         dist, // metres to the nearest road's centre line
         crop, // wheat standing (0..1)
         zone, // woods, crop, village, ridge per vertex

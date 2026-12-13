@@ -683,6 +683,7 @@ function* landmarks(site, P, r, q) {
       site.pad(f.px, f.pz, 0, 1.6, 1.6, { margin: 0.5 });
       site.pad(f.px, f.pz, 0, 6.5, 6.5, { margin: 0.5, clear: false, grow: 0.9 });
       P.items.push({ type: 'greattree', x: f.px, z: f.pz, seed: r(), swing: r() < 0.85 });
+      P.casters.push({ x: f.px, z: f.pz, r: 7.4, cy: 9.0, h: 13.5 });
       break;
     }
   }
@@ -709,6 +710,277 @@ function* landmarks(site, P, r, q) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ trees
+// Planted last, after everything else has taken its ground: belts of trees whose kind and closeness belong to the
+// place (the woods closes in, the orchard stands in rows, poplars line the wheat fields). Trees 25 m and more from
+// the road are planned `far` (a third of the geometry); every tree leaves its crown's shade on the land.
+const TREE_MIX = {
+  woods: [['broad', 5], ['pine', 3], ['birch', 1.6], ['poplar', 0.6]],
+  meadow: [['broad', 6], ['birch', 1]],
+  village: [['broad', 4], ['fruit', 2], ['birch', 1.5], ['poplar', 1]],
+  wheat: [['poplar', 6], ['broad', 1.5]],
+  brook: [['willow', 5], ['broad', 2], ['birch', 1]],
+  lake: [['willow', 5], ['birch', 1.5]],
+  ridge: [['pine', 7], ['birch', 1]],
+  orchard: [['fruit', 1]],
+};
+
+function pickMix(r, mix) {
+  let tot = 0;
+  for (const m of mix) tot += m[1];
+  let k = r() * tot;
+  for (const m of mix) {
+    k -= m[1];
+    if (k <= 0) return m[0];
+  }
+  return mix[0][0];
+}
+
+/** Trunk height and crown radius for a kind, times k. */
+function treeDims(r, kind, k) {
+  switch (kind) {
+    case 'pine':
+      return [(6.5 + r() * 3.2) * k, (1.7 + r() * 0.7) * k];
+    case 'poplar':
+      return [(8.5 + r() * 3.5) * k, (1.05 + r() * 0.3) * k];
+    case 'fruit':
+      return [(1.5 + r() * 0.5) * k, (1.35 + r() * 0.45) * k];
+    case 'willow':
+      return [(2.3 + r() * 0.9) * k, (2.5 + r() * 0.8) * k];
+    case 'birch':
+      return [(4.6 + r() * 1.8) * k, (1.35 + r() * 0.45) * k];
+    default:
+      return [(2.5 + r() * 1.6) * k, (2.1 + r() * 1.1) * k];
+  }
+}
+
+/** One tree at a world point, if the ground is free there and the stretch still has room. True when planted. */
+function plantAt(site, P, r, kind, wx, wz, o = {}) {
+  if (P.items.length >= P.treeCap) return false;
+  const [H, R] = treeDims(r, kind, o.k || 1);
+  const half = Math.min(1.0, 0.35 + R * 0.16);
+  if (!site.fits(wx, wz, 0, half, half, { gap: o.gap ?? 0.35, r: 0.3, dry: o.dry })) return false;
+  site.take(wx, wz, 0, half + 0.3, half + 0.3);
+  site.pad(wx, wz, 0, half * 0.55, half * 0.55, { margin: 0.5, clear: false, grow: 0.7 });
+  P.items.push({ type: 'tree', kind, x: wx, z: wz, seed: r(), H, R, far: !!o.far });
+  P.casters.push({ x: wx, z: wz, ...T.treeShadeOf(kind, H, R) });
+  return true;
+}
+
+/** One tree beside the road at (s, lateral x). */
+function plant(site, P, r, kind, s, x, o = {}) {
+  if (Math.abs(x) < EDGE + 2.2) return false;
+  if (site.nearGap(s, o.gapPad ?? 4)) return false;
+  const f = site.at(s, x);
+  return plantAt(site, P, r, kind, f.px, f.pz, o);
+}
+
+function* plantWoods(site, P, r, q, dens) {
+  const [sA, sB] = span(site.seg);
+  const mix = TREE_MIX.woods;
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1]) {
+    // close in: trunks a few metres from the verge, crowns over the road's edge
+    for (let s = sA + r.range(0, 4); s < sB; s += r.range(4.4, 7.6) / dens) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(7.4, 13.5);
+      plant(site, P, r, pickMix(r, mix), s, side * x, { gapPad: 5, far: lowFar && x > 11 });
+    }
+    for (let s = sA + r.range(0, 8); s < sB; s += r.range(6.5, 11) / dens) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(15, 30);
+      plant(site, P, r, pickMix(r, mix), s, side * x, { far: x > 22 || lowFar });
+    }
+  }
+  // the deep wood, out to where the haze takes it
+  const [fA, fB] = span(site.seg, true);
+  for (const side of [-1, 1])
+    for (let s = fA + r.range(0, 14); s < fB; s += r.range(11, 19) / dens) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      plant(site, P, r, pickMix(r, mix), s, side * r.range(32, 84), { far: true, gapPad: 2, k: 1.1 });
+    }
+}
+
+function* plantOrchard(site, P, r, q, dens) {
+  const [sA, sB] = span(site.seg);
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1])
+    for (const [row, step] of [
+      [9.2, 7],
+      [16.4, 8],
+      [24, 9.5],
+    ]) {
+      if (row > 20 && r() < 0.45) continue;
+      const off = r.range(-0.7, 0.7);
+      for (let s = sA + r.range(0, step); s < sB; s += step / dens) {
+        if (site.clock.over()) {
+          yield;
+          site.clock.start();
+        }
+        plant(site, P, r, 'fruit', s + r.range(-0.5, 0.5), side * (row + off + r.range(-0.35, 0.35)), { gapPad: 5, far: row > 20 || lowFar });
+      }
+    }
+}
+
+function* plantMeadow(site, P, r, q) {
+  const [sA, sB] = span(site.seg, true);
+  const mix = TREE_MIX.meadow;
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1]) {
+    const n = r.int(0, 2);
+    for (let i = 0; i < n; i++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(15, 48);
+      plant(site, P, r, pickMix(r, mix), r.range(sA, sB), side * x, { far: x > 24 || lowFar });
+    }
+    // now and then a small copse out in the grass
+    if (r() < 0.3) {
+      const cs = r.range(sA + 10, Math.max(sA + 11, sB - 10));
+      const cx = r.range(22, 52);
+      const m = r.int(3, 5);
+      for (let i = 0; i < m; i++) {
+        if (site.clock.over()) {
+          yield;
+          site.clock.start();
+        }
+        const a = r() * TAU;
+        const d = r.range(1.5, 6.5);
+        const x = cx + Math.sin(a) * d;
+        plant(site, P, r, pickMix(r, mix), cs + Math.cos(a) * d, side * x, { far: x > 24 || lowFar, gap: 0.15 });
+      }
+    }
+  }
+}
+
+function* plantVillage(site, P, r, q) {
+  const [sA, sB] = span(site.seg);
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1]) {
+    const n = r.int(2, 4);
+    for (let i = 0; i < n; i++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(15, 32);
+      plant(site, P, r, pickMix(r, TREE_MIX.village), r.range(sA, sB), side * x, { far: x > 24 || lowFar });
+    }
+  }
+}
+
+function* plantWheat(site, P, r, q) {
+  const [sA, sB] = span(site.seg, true);
+  for (const side of [-1, 1]) {
+    // a row of poplars along the field, and now and then a broad tree standing in it
+    if (r() < 0.65) {
+      const x = r.range(30, 58);
+      const n = r.int(4, 8);
+      const step = r.range(5.2, 6.8);
+      const s0 = r.range(sA, Math.max(sA + 1, sB - n * step));
+      for (let i = 0; i < n; i++) {
+        if (site.clock.over()) {
+          yield;
+          site.clock.start();
+        }
+        plant(site, P, r, 'poplar', s0 + i * step + r.range(-0.6, 0.6), side * (x + r.range(-0.5, 0.5)), { far: x > 40, gapPad: 2, k: 1.05 });
+      }
+    }
+    if (r() < 0.35) {
+      const x = r.range(17, 40);
+      plant(site, P, r, 'broad', r.range(sA, sB), side * x, { far: x > 24 || q.detail < 0.6 });
+    }
+  }
+}
+
+function* plantBrook(site, P, r, q) {
+  const [sA, sB] = span(site.seg);
+  const lowFar = q.detail < 0.6;
+  // willows on the banks
+  for (const br of P.brooks) {
+    if (br.style !== 'brook') continue;
+    const n = r.int(1, 3);
+    for (let i = 0; i < n; i++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const t = (r() < 0.5 ? -1 : 1) * r.range(10, 42);
+      if (t / 4 + br.i0 < br.iA + 2 || t / 4 + br.i0 > br.iB - 2) continue;
+      const c = courseAt(br, t);
+      const side = r() < 0.5 ? -1 : 1;
+      const off = c.half + r.range(1.5, 3.4);
+      const wx = c.x + c.nx * off * side;
+      const wz = c.z + c.nz * off * side;
+      plantAt(site, P, r, 'willow', wx, wz, { far: lowFar, dry: true });
+    }
+  }
+  for (const side of [-1, 1]) {
+    const n = r.int(1, 2);
+    for (let i = 0; i < n; i++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(13, 34);
+      plant(site, P, r, pickMix(r, TREE_MIX.brook), r.range(sA, sB), side * x, { far: x > 24 || lowFar });
+    }
+  }
+}
+
+function* plantLake(site, P, r, q) {
+  const [sA, sB] = span(site.seg);
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1]) {
+    const n = r.int(1, 3);
+    for (let i = 0, tries = 0; i < n && tries < 10; tries++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r.range(8, 26);
+      if (plant(site, P, r, pickMix(r, TREE_MIX.lake), r.range(sA, sB), side * x, { far: x > 24 || lowFar, dry: true })) i++;
+    }
+  }
+}
+
+function* plantRidge(site, P, r, q) {
+  const [sA, sB] = span(site.seg, true);
+  const lowFar = q.detail < 0.6;
+  for (const side of [-1, 1]) {
+    const n = r.int(2, 5);
+    for (let i = 0; i < n; i++) {
+      if (site.clock.over()) {
+        yield;
+        site.clock.start();
+      }
+      const x = r() < 0.4 ? r.range(8, 14) : r.range(14, 46);
+      plant(site, P, r, pickMix(r, TREE_MIX.ridge), r.range(sA, sB), side * x, { far: x > 24 || lowFar, gapPad: 3 });
+    }
+  }
+}
+
+const TREES = { woods: plantWoods, orchard: plantOrchard, meadow: plantMeadow, village: plantVillage, wheat: plantWheat, brook: plantBrook, lake: plantLake, ridge: plantRidge };
+
+function* plantTrees(site, P, r, q) {
+  const fn = TREES[site.seg.zone];
+  if (!fn) return;
+  const k = 0.5 + 0.5 * (q.trees ?? 1);
+  P.treeCap = P.items.length + Math.round(150 * k);
+  yield* fn(site, P, r, q, k);
+}
+
 const PLACES = { village: planVillage, meadow: planMeadow, orchard: planOrchard, brook: planBrook, wheat: planWheat, woods: planWoods, lake: planLake, ridge: planRidge };
 
 /** Decide everything that stands beside this stretch. */
@@ -723,6 +995,7 @@ export function* planStretch(ctx, seg, P, q, clock) {
   const fn = PLACES[seg.zone] || planMeadow;
   yield* fn(site, P, r, q);
   yield* landmarks(site, P, r, q);
+  yield* plantTrees(site, P, r, q);
   P.feature = site.register();
   P.gaps = site.gaps;
 }
@@ -887,6 +1160,9 @@ export function* buildItems(ctx, seg, P, b, ws, tops, ground, q, clock) {
       case 'greattree':
         T.greatTree(b, it.x, ground(it.x, it.z) - 0.1, it.z, it.seed, { swing: it.swing });
         break;
+      case 'tree':
+        T.tree(b, it.x, ground(it.x, it.z) - 0.06, it.z, it.seed, { kind: it.kind, H: it.H, R: it.R, far: it.far });
+        break;
       default:
         break;
     }
@@ -943,6 +1219,12 @@ export function warmBuilders(b, ws, q) {
     { type: 'boat', x: 252, y: 0, z: 2, yaw: 0, seed: 0.2 },
     { type: 'circle', x: 270, z: 0, seed: 0.2 },
     { type: 'greattree', x: 290, z: 0, seed: 0.2, swing: true },
+    { type: 'tree', x: 300, z: 0, seed: 0.2, kind: 'broad', H: 3, R: 2.4, far: false },
+    { type: 'tree', x: 320, z: 0, seed: 0.3, kind: 'pine', H: 8, R: 2, far: false },
+    { type: 'tree', x: 340, z: 0, seed: 0.4, kind: 'poplar', H: 10, R: 1.2, far: false },
+    { type: 'tree', x: 360, z: 0, seed: 0.5, kind: 'fruit', H: 1.8, R: 1.6, far: false },
+    { type: 'tree', x: 380, z: 0, seed: 0.6, kind: 'willow', H: 2.8, R: 2.9, far: false },
+    { type: 'tree', x: 400, z: 0, seed: 0.7, kind: 'birch', H: 5.5, R: 1.6, far: false },
   ];
   const gen = buildItems(null, null, { items }, b, ws, [], flat, q, clock);
   while (!gen.next().done);

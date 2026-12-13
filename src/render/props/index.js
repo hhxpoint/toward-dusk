@@ -233,7 +233,18 @@ export function createProps(ctx) {
           b.push();
           b.frame(f, O[0], O[1], O[2]);
           b.groundY = f.py + 0.02;
+          // it stands on the road: the shader lets the whole thing thin out as the camera comes over it (its centre,
+          // its half-length and the ground under it ride in the vertex data; pop() restores the builder's own)
+          b.misc[2] = -(1 + (e.s1 - e.s) / 2);
+          b.misc[3] = f.py + 0.02;
+          const ax = f.px - O[0];
+          const az = f.pz - O[2];
+          b.uv = (x, y, z) => {
+            b.apply(x, y, z, tmp);
+            return [ax - tmp[0], az - tmp[2]];
+          };
           writeObstacle(b, e, detail);
+          b.uv = null;
           b.pop();
           knockOf.set(e.id, [f.px, f.py, f.pz]);
           r.knocks.push(e.id);

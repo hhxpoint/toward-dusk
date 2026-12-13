@@ -151,6 +151,8 @@ void main() {
   tone += (rel - 0.5) * 0.6;
   tone -= 0.2 * (1.0 - smoothstep(1.5, 9.0, dist));
   vec3 col = meadowGreen(tone) * mix(vec3(1.0), tintAt(p), 0.5);
+  // where the sward thins (under the trees of the woods) it is also a shade deeper and cooler
+  col *= mix(vec3(1.0), vec3(0.7, 0.8, 0.76), smoothstep(0.78, 0.46, growth));
   col = mix(col, vec3(0.44, 0.47, 0.17), dry * 0.45);
   // a straw-dry field: more of them turn
   col = mix(col, vec3(0.62, 0.52, 0.22) * (0.85 + 0.3 * cl.a), smoothstep(0.55, 0.9, tDry) * smoothstep(0.3, 0.8, s + r.w * 0.4) * 0.75);
@@ -184,7 +186,7 @@ void main() {
 `;
 
 /** The template: blade strips in the unit square, shuffled so a prefix is an even thinning. */
-function bladeGeometry(THREE, band, count, seed) {
+export function bladeGeometry(THREE, band, count, seed) {
   const random = mulberry(seed);
   const positions = [];
   const indices = [];

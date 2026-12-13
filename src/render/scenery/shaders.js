@@ -96,6 +96,7 @@ void main() {
   vec3 emit = vec3(0.0);
   float id = 1.0;
   float night = smoothstep(0.25, 0.75, uNight);
+  float lamps = smoothstep(0.08, 0.4, uNight); // lamps are lit while the sun is still going down
 
   if (kind > 0.5 && kind < 6.5) {
     // ---------------------------------------------------------------- houses: painted already (alpha 0.4)
@@ -117,6 +118,34 @@ void main() {
       paint *= 1.0 - 0.11 * smoothstep(0.52, 0.72, streak) * mix(1.0, smoothstep(0.45, 0.95, up), isWall);
       // a drawn line down each corner of the wall
       paint *= 1.0 - 0.2 * isWall * step(0.05, hl) * smoothstep(hl - 0.2, hl - 0.05, abs(run)) * (1.0 - smoothstep(0.1, 0.3, px));
+      if (isWall > 0.5) {
+        // a plinth of dressed stone along the foot of the wall
+        float foot = v + dabs * 0.06;
+        float pl = 1.0 - smoothstep(0.44, 0.48, foot);
+        if (pl > 0.0) {
+          float by = v / 0.23;
+          float bc = floor(by);
+          float bx = run / 0.5 + mod(bc, 2.0) * 0.5;
+          float joint = max(1.0 - smoothstep(0.0, 0.09, fract(by)), 1.0 - smoothstep(0.0, 0.05, min(fract(bx), 1.0 - fract(bx))));
+          vec3 stone = mix(vec3(0.5, 0.47, 0.42), vec3(0.63, 0.59, 0.5), hash12(vec2(floor(bx), bc) + seed * 17.0)) * (1.0 + dabs * 0.25);
+          paint = mix(paint, mix(stone, stone * 0.45, joint * fine), pl);
+        }
+        // the plaster's lip throws a thin shadow on the stone under it
+        paint *= 1.0 - 0.3 * smoothstep(0.48, 0.5, foot) * (1.0 - smoothstep(0.5, 0.6, foot));
+        // limewash fallen away: the rubble shows through, with a darker edge where the plaster still stands
+        float pn = noiseAt(vec2(run, v) / 1.7 + seed * 11.0).b + (noiseAt(vec2(run, v) / 0.6 + 3.1).r - 0.5) * 0.25;
+        float high = smoothstep(0.5, 0.9, v) * fine;
+        float hole = smoothstep(0.83, 0.86, pn) * high;
+        if (hole > 0.0) {
+          float ry = v / 0.16;
+          float rc = floor(ry);
+          float rx = run / 0.34 + hash12(vec2(rc, seed)) * 3.0;
+          float rj = max(1.0 - smoothstep(0.0, 0.12, fract(ry)), 1.0 - smoothstep(0.0, 0.07, min(fract(rx), 1.0 - fract(rx))));
+          vec3 rub = mix(vec3(0.46, 0.4, 0.34), vec3(0.6, 0.53, 0.44), hash12(vec2(floor(rx), rc) + seed * 5.0));
+          paint = mix(paint, mix(rub, rub * 0.4, rj * fine), hole);
+        }
+        paint *= 1.0 - 0.22 * smoothstep(0.78, 0.83, pn) * (1.0 - smoothstep(0.83, 0.86, pn)) * high;
+      }
       // the eaves throw a band of shadow along the top of a sunlit wall
       float top = up > 0.1 ? v / up : 1e3;
       shadeOnly = mix(1.0, 0.7, smoothstep(top - 0.8, top - 0.45, v) * lit * isWall);
@@ -154,7 +183,7 @@ void main() {
       bar *= 1.0 - smoothstep(0.02, 0.06, px);
       vec3 day = mix(vec3(0.07, 0.09, 0.14), vec3(0.24, 0.34, 0.48), smoothstep(0.05, 0.95, t) * 0.85);
       day += vec3(0.1, 0.12, 0.14) * (1.0 - smoothstep(0.0, 0.07, abs(u - t * 0.55 - 0.12))) * 0.7;
-      float on = prm * night;
+      float on = prm * smoothstep(0.02 + 0.4 * fract(seed * 13.7), 0.12 + 0.4 * fract(seed * 13.7), uNight);
       float flick = 0.9 + 0.1 * sin(uTime * 1.7 + seed * 40.0) * sin(uTime * 2.9 + seed * 17.0);
       vec3 room = LAMP_WARM * (1.25 + 0.9 * (1.0 - t)) * flick;
       // drawn curtains at the sides, a warmer, dimmer cloth
@@ -229,11 +258,11 @@ void main() {
     } else if (kind > 13.5 && kind < 14.5) {
       // leaves: a crown of clumps, four paints picked by how a clump stands to the light (healing trees.js)
       float tone = dot(N, uSunDir) * 0.5 + 0.5 + (n1 - 0.5) * 0.45 + (N.y - 0.2) * 0.15;
-      tone *= mix(0.55, 1.0, smoothstep(0.35, 0.75, open));
-      vec3 c0 = vec3(0.04, 0.13, 0.08);
-      vec3 c1 = vec3(0.1, 0.27, 0.085);
-      vec3 c2 = vec3(0.2, 0.43, 0.11);
-      vec3 c3 = vec3(0.4, 0.62, 0.16);
+      tone *= mix(0.68, 1.0, smoothstep(0.35, 0.75, open));
+      vec3 c0 = vec3(0.06, 0.17, 0.08);
+      vec3 c1 = vec3(0.14, 0.32, 0.09);
+      vec3 c2 = vec3(0.27, 0.49, 0.12);
+      vec3 c3 = vec3(0.47, 0.68, 0.18);
       vec3 leaf = mix(c0, c1, smoothstep(0.28, 0.34, tone));
       leaf = mix(leaf, c2, smoothstep(0.5, 0.56, tone));
       leaf = mix(leaf, c3, smoothstep(0.72, 0.78, tone));
@@ -276,7 +305,11 @@ void main() {
         paint *= 0.9 + 0.2 * n1;
       }
       col = celPaint(paint, paint * vec3(0.55, 0.5, 0.68), N, open);
-      if (kind > 16.5 && kind < 17.5) emit = LAMP_WARM * prm * 2.4 * night * (0.85 + 0.15 * sin(uTime * 7.0 + seed * 30.0));
+      if (kind < 0.5 && prm > 0.5) {
+        // the frame and sill of a lit window take the room's light (the same moment the room itself lights)
+        emit = LAMP_WARM * 0.4 * smoothstep(0.02 + 0.4 * fract(seed * 13.7), 0.12 + 0.4 * fract(seed * 13.7), uNight);
+      }
+      if (kind > 16.5 && kind < 17.5) emit = LAMP_WARM * prm * 2.4 * lamps * (0.85 + 0.15 * sin(uTime * 7.0 + seed * 30.0));
     }
     // standing in grass: its foot goes dark into it
     float gy = vWorldG.w;
@@ -405,6 +438,15 @@ void main() {
   float path = (1.0 - smoothstep(width * 0.35, width, off + r1.y * 0.012)) * smoothstep(0.0, 0.3, along);
   float dab = smoothstep(0.52, 0.74, noiseAt(xz / 1.4 + vec2(uTime * 0.035, -uTime * 0.02)).r + rip.y * 6.0);
   col += vec3(0.95, 0.93, 0.84) * path * (0.16 + 0.9 * dab) * uMoonUp * (1.0 - 0.6 * flowing);
+  // the sun's path: the same column of broken light under the sun, warm, and widening as it sinks
+  vec2 sAz = normalize(uTrueSunDir.xz);
+  float sAlong = dot(fd, sAz);
+  float sOff = length(fd - sAz * sAlong);
+  float sWidth = 0.035 + 0.075 * smoothstep(70.0, 4.0, tl);
+  float sPath = (1.0 - smoothstep(sWidth * 0.3, sWidth, sOff + r1.y * 0.014)) * smoothstep(0.0, 0.3, sAlong);
+  float sDab = smoothstep(0.5, 0.72, noiseAt(xz / 1.7 + vec2(uTime * 0.04, -uTime * 0.025)).g + rip.y * 6.0);
+  float low = 1.0 - smoothstep(0.06, 0.6, uTrueSunDir.y);
+  col += uSunColor * sPath * (0.12 + 0.88 * sDab) * (0.2 + 0.8 * low) * 0.55 * shade * uSunUp * (1.0 - uNight) * (1.0 - 0.6 * flowing);
   // warm lanterns, and the one at his hip, drawn down the water in long broken streaks
   vec3 toP = vWorld - uCamPos;
   vec2 bp = toP.xz / max(length(toP.xz), 1e-3);

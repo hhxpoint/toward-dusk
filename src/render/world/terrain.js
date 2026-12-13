@@ -24,17 +24,20 @@ function roadPointZ(h) {
   return h._rz;
 }
 
-/** Per-zone land: hills (m, negative = the land falls away), small rolls (m), and paint. */
+/** Per-zone land: hills (m), an escarpment (drop: m, negative = the land falls away between dropA and dropB), small rolls (m), and paint. */
 export const ZONE_LAND = {
   meadow: { hill: 9, roll: 1.4, dry: 0.12, flowers: 1.0, growth: 1.0, wet: 0.0 },
   orchard: { hill: 4, roll: 0.7, dry: 0.22, flowers: 0.35, growth: 0.88, wet: 0.0 },
   brook: { hill: 6, roll: 1.1, dry: 0.0, flowers: 0.7, growth: 1.0, wet: 0.45 },
   village: { hill: 2.2, roll: 0.4, dry: 0.18, flowers: 0.55, growth: 0.75, wet: 0.0 },
-  woods: { hill: 8, roll: 1.4, dry: 0.08, flowers: 0.25, growth: 0.62, wet: 0.1 },
+  woods: { hill: 8, roll: 1.4, dry: 0.08, flowers: 0.25, growth: 0.44, wet: 0.1 },
   wheat: { hill: 6, roll: 0.9, dry: 0.8, flowers: 0.2, growth: 1.0, wet: 0.0 },
   lake: { hill: 0, roll: 0.3, dry: 0.0, flowers: 0.15, growth: 0.85, wet: 0.6 },
-  ridge: { hill: -17, roll: 1.8, dry: 0.32, flowers: 0.3, growth: 0.9, wet: 0.0 },
+  ridge: { hill: 0, drop: -42, dropA: 6, dropB: 46, roll: 1.8, dry: 0.32, flowers: 0.3, growth: 0.9, wet: 0.0 },
 };
+
+/** How far below the road the valley mist lies (m). */
+export const MIST_BELOW = 15;
 
 // --- fast seeded value noise (CPU) -------------------------------------------------------------------------------
 function h2(ix, iz, seed) {
@@ -74,7 +77,7 @@ export function fbm(x, z, seed = 0, oct = 3) {
 
 /** A reusable result for Terrain.sample(). */
 export function makeSample() {
-  return { y: 0, roadY: 0, growth: 1, flowers: 0, dry: 0, wet: 0, water: -Infinity, dist: 0, lat: 0, s: 0, seg: null, zone: 'meadow', zone2: 'meadow', zw: 1, blocked: false };
+  return { y: 0, roadY: 0, growth: 1, flowers: 0, dry: 0, wet: 0, water: -Infinity, dist: 0, lat: 0, s: 0, seg: null, zone: 'meadow', zone2: 'meadow', zw: 1, blocked: false, steep: 0, ridge: 0, mist: -1e9 };
 }
 
 export class Terrain {
@@ -117,6 +120,8 @@ export class Terrain {
     let zoneW = W0;
     let hillSum = W0 * DEFAULT_HILL;
     let fallSum = 0;
+    let steepSum = 0;
+    let ridgeSum = 0;
     let lakeSum = 0;
     let lakeY = 0;
     let lakeBed = 0;
@@ -139,6 +144,15 @@ export class Terrain {
       hillSum += w * Math.max(zl.hill, 0);
       for (const k in P) P[k] += w * zl[k];
       if (zl.hill < 0) fallSum += w * zl.hill * smoothstep(HALF + 3, 75, d);
+      if (zl.drop) {
+        // an escarpment: a shoulder that falls faster than the eye's own rays, so the road reads as a crest and the
+        // valley shows far below it; then a long gentle run-out to the valley floor
+        const t1 = clamp((d - zl.dropA) / (zl.dropB - zl.dropA), 0, 1);
+        const t2 = clamp((d - zl.dropB) / 96, 0, 1);
+        fallSum += w * zl.drop * (0.82 * t1 * t1 * (3 - 2 * t1) + 0.18 * t2 * t2 * (3 - 2 * t2));
+        steepSum += w * -zl.drop * ((0.82 * 6 * t1 * (1 - t1)) / (zl.dropB - zl.dropA) + (0.18 * 6 * t2 * (1 - t2)) / 96);
+      }
+      if (h.seg.zone === 'ridge') ridgeSum += w;
       if (h.seg.zone === 'lake') {
         const seg = h.seg;
         const along = smoothstep(CFG.junctionClear, CFG.junctionClear + 12, h.s) * smoothstep(seg.L - CFG.junctionClear, seg.L - CFG.junctionClear - 12, h.s);
@@ -152,6 +166,7 @@ export class Terrain {
     const corr = corrW > 0 ? corrSum / corrW : 0;
     const hillAmp = hillSum / zoneW;
     const fall = fallSum / zoneW;
+    const steep = clamp(steepSum / zoneW / 0.75, 0, 1);
     const d = near ? d1 : 300;
 
     // hills grow away from the road; the road's own shoulder is level with it
@@ -166,8 +181,11 @@ export class Terrain {
     if (lw > 0.001) {
       const wy = lakeY / lakeSum;
       const bed = lakeBed / lakeSum;
+      const land = y;
       y = lerp(y, Math.min(y, bed), smoothstep(0.0, 0.35, lw));
-      if (lw > 0.08) water = wy;
+      // a lake floods its own basin only: land that already lies well under its level (the valley below the ridge)
+      // stays dry, or the whole valley would be under water
+      if (lw > 0.08 && land > wy - 1.2) water = wy;
     }
 
     // paint masks
@@ -182,11 +200,14 @@ export class Terrain {
     out.lat = near ? near.lat : 0;
     out.zone = near ? near.seg.zone : 'meadow';
     out.water = water;
-    out.growth = smoothstep(HALF - 0.3, HALF + 0.6, d + edgeNoise) * P.growth;
-    out.flowers = drift * roadside * P.flowers * smoothstep(HALF + 0.4, HALF + 1.6, d);
+    out.growth = smoothstep(HALF - 0.3, HALF + 0.6, d + edgeNoise) * P.growth * (1 - 0.82 * steep);
+    out.flowers = drift * roadside * P.flowers * smoothstep(HALF + 0.4, HALF + 1.6, d) * (1 - steep);
     out.dry = clamp(P.dry + (fbm(x / 60, z / 60, seed + 17, 2) - 0.5) * 0.3, 0, 1);
     out.wet = P.wet * (1 - smoothstep(10, 60, d));
     out.blocked = d < HALF + 0.4;
+    out.steep = steep;
+    out.ridge = ridgeSum / zoneW;
+    out.mist = (near ? near.y : y) - MIST_BELOW;
 
     // features last: they may dig, flatten, wet, block
     const fs = this.features;

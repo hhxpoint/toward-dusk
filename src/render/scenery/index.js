@@ -18,12 +18,15 @@ import { Builder, toGeometries, K } from './geom.js';
 import { createSmoke } from './smoke.js';
 import { planBrook, waterStyle, groundReplica, WaterStore, brookRibbon, lakeNear, lakeChunk, boardwalk, lilies, waterDisc } from './water.js';
 import { planStretch, buildItems, warmBuilders } from './plan.js';
+import { getShade } from '../vegetation/shade.js';
 
 export function createScenery(ctx) {
   const THREE = ctx.THREE;
   const quality = ctx.quality || { name: 'high' };
-  const q = { detail: quality.name === 'high' ? 1 : quality.name === 'medium' ? 0.75 : 0.5, name: quality.name };
+  const q = { detail: quality.name === 'high' ? 1 : quality.name === 'medium' ? 0.75 : 0.5, name: quality.name, trees: quality.trees ?? 1 };
   const now = () => (ctx.platform && ctx.platform.now ? ctx.platform.now() : 0);
+  const shade = getShade(ctx);
+  const casters = new Set(); // caster lists of the stretches whose shade is on the land now
 
   // ------------------------------------------------------------------ materials
   const uPxScale = { value: 0.0012 };
@@ -163,6 +166,10 @@ export function createScenery(ctx) {
     if (!P) return null;
     if (P.pending && P.rec) finishPlan(P.rec);
     clock.start();
+    if (P.casters && P.casters.length) {
+      shade.addMany(P.casters);
+      casters.add(P.casters);
+    }
     seg.frame(seg.L / 2, 0, f);
     const O = [Math.round(f.px), Math.round(f.py), Math.round(f.pz)];
     const b = new Builder(8192).origin(O[0], O[1], O[2]);
@@ -216,6 +223,7 @@ export function createScenery(ctx) {
           if (o.geometry) o.geometry.dispose();
         });
         for (const s of slots) smoke.remove(s);
+        if (P.casters && casters.delete(P.casters)) shade.removeMany(P.casters);
         recs.delete(seg.id);
       },
     };
@@ -246,7 +254,7 @@ export function createScenery(ctx) {
 
     planSegment(seg, plan) {
       const t0 = now();
-      const P = { brooks: [], items: [], gaps: [], lake: false, pending: true, rec: null };
+      const P = { brooks: [], items: [], gaps: [], casters: [], lake: false, pending: true, rec: null };
       plan.scenery = P;
       try {
         // the brooks' channels are registered at once (the props look for them when they plan their gaps); their
@@ -325,6 +333,8 @@ export function createScenery(ctx) {
       live.clear();
       smoke.clear();
       recs.clear();
+      for (const list of casters) shade.removeMany(list);
+      casters.clear();
       pending.length = 0;
       fresh = true;
     },

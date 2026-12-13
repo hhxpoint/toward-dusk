@@ -19,8 +19,9 @@ export const POWER_SLOT0 = 16;
 export const CEL_VERT = /* glsl */ `
 attribute vec3 aLit;
 attribute vec3 aShade;
-attribute vec4 aMisc;   // x sway weight, y sway phase, z lantern slot + 1 (0 none), w emissive amount
-attribute vec2 aUv;     // place-name atlas uv (x < 0: no lettering)
+attribute vec4 aMisc;   // x sway weight, y sway phase, z lantern slot + 1 (0 none, on the road: -(1 + its half-length along the road)), w emissive amount
+                       // (on the road: the height of the ground under it)
+attribute vec2 aUv;     // place-name atlas uv (x < 0: no lettering); on the road: the offset from the vertex to the thing's own centre
 uniform vec4 uGlow[${GLOW_SLOTS}];
 uniform vec4 uHit;      // the last thing he knocked: x, y (its foot), z, when
 uniform vec4 uHitDir;   // push direction x, z; strength
@@ -31,6 +32,9 @@ varying vec3 vLit;
 varying vec3 vShade;
 varying vec3 vEmit;
 varying vec2 vUv;
+varying float vOnRoad;
+varying float vKeep;    // how much of it the lens still lets through (1: all)
+varying float vFoot;    // height above the ground under it (1e4: no contact shadow)
 void main() {
   vec3 pos = position;
   vec3 nrm = normal;
@@ -44,6 +48,7 @@ void main() {
     pos.y += sin(uTime * 2.3 + aMisc.y * 3.0) * 0.035;
   }
   vec4 w = modelMatrix * vec4(pos, 1.0);
+  vec2 base = w.xz;
   // cloth, leaves and willow strands move with the wind and its gusts (weight grows toward their free ends)
   if (aMisc.x > 0.0) {
     float g = gustAt(wxz(w.xyz));
@@ -65,8 +70,22 @@ void main() {
   vLit = aLit;
   vShade = aShade;
   vUv = aUv;
+  vOnRoad = step(aMisc.z, -0.5);
+  vFoot = aUv.x < 0.0 ? w.y - aUv.y : 1e4;
+  vKeep = 1.0;
+  if (vOnRoad > 0.5) {
+    // a thing he has already passed slides under the camera: the whole of it thins out there rather than fill the
+    // lens or hide his feet. The end nearest the camera sets the pace (not each fragment), so it never shows its
+    // inside and it is whole until it is well behind him.
+    vFoot = w.y - aMisc.w;
+    vec4 c = viewMatrix * vec4(base.x + aUv.x, aMisc.w, base.y + aUv.y, 1.0);
+    float d = -c.z + aMisc.z + 1.0; // the depth of its end nearest the lens
+    // ...but only once he is past it (a swing of the camera at a junction must not thin what still lies ahead)
+    float past = smoothstep(0.3, 1.1, -(viewMatrix * vec4(uHeroLamp.xyz, 1.0)).z - d);
+    vKeep = mix(1.0, smoothstep(2.2, 4.4, d), past);
+  }
   vEmit = vec3(0.0);
-  if (aMisc.w > 0.0) {
+  if (aMisc.w > 0.0 && vOnRoad < 0.5) {
     if (aMisc.z > 0.5) {
       // a lantern's window: its glow lives in the lantern's slot (catch, flicker, dim)
       vec4 st = uGlow[int(aMisc.z + 0.5) - 1];
@@ -88,13 +107,21 @@ varying vec3 vLit;
 varying vec3 vShade;
 varying vec3 vEmit;
 varying vec2 vUv;
+varying float vOnRoad;
+varying float vKeep;
+varying float vFoot;
+// an ordered 4x4 screen (the dots of a printed page), for dissolving a thing that has passed under the camera
+float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 void main() {
+  // a thing he has already passed slides under the camera: let it thin out there rather than fill the lens
+  if (vKeep < 0.999 && vKeep <= bayer4(gl_FragCoord.xy)) discard;
   vec3 N = normalize(vN);
   vec3 V = uCamPos - vWorld;
   if (dot(N, V) < 0.0) N = -N;
   vec3 lit = vLit;
   vec3 sh = vShade;
-  if (vUv.x >= 0.0) {
+  if (vUv.x >= 0.0 && vOnRoad < 0.5) {
     // lettering painted on the board: dark brown paint, lit like the board
     float ink = texture2D(tSigns, vUv).a;
     lit = mix(lit, vec3(0.075, 0.05, 0.04), ink);
@@ -105,8 +132,11 @@ void main() {
   float dab = noiseAt(p / 2.0 + vec2(vWorld.y * 0.21, -vWorld.y * 0.13)).r - 0.5;
   lit *= 1.0 + dab * 0.16;
   sh *= 1.0 + dab * 0.08;
+  // under the moon the paints lose their chroma as the meadow does; a lamp still finds their own colour
+  vec3 litN = nightPaint(lit);
+  vec3 shN = nightPaint(sh);
   float open = cloudAt(vWorld.xz, p);
-  vec3 col = celPaint(lit, sh, N, open);
+  vec3 col = celPaint(litN, shN, N, open);
   vec3 Vn = normalize(V);
   float edge = 1.0 - clamp(dot(N, Vn), 0.0, 1.0);
   // he runs toward the evening sun, so most of what he meets shows its shaded side: the sun behind a thing
@@ -114,16 +144,14 @@ void main() {
   float back = smoothstep(-0.15, 0.65, dot(-Vn, uSunDir)) * open * (1.0 - uNight);
   float rimS = smoothstep(0.55, 0.8, edge) * back;
   col += lit * uSunColor * rimS * 0.5;
-  col += sh * uBounceColor * (0.6 - 0.4 * N.y) * 1.6;
+  col += shN * uBounceColor * (0.6 - 0.4 * N.y) * 1.6;
   // night: the moon's cool light still finds the edges, so the road's things keep their shapes
   float rim = pow(edge, 3.0);
-  col += sh * vec3(0.16, 0.2, 0.34) * rim * uNight;
+  col += shN * vec3(0.16, 0.2, 0.34) * rim * uNight;
   col += lit * lampLight(vWorld);
   // the painted contact shadow at the foot of things standing on the road or the grass
-  if (vUv.x < 0.0) {
-    float foot = 1.0 - smoothstep(0.0, 0.3, vWorld.y - vUv.y);
-    col *= 1.0 - 0.42 * foot * foot;
-  }
+  float foot = 1.0 - smoothstep(0.0, 0.3, vFoot);
+  col *= 1.0 - 0.42 * foot * foot;
   col += vEmit;
   gl_FragColor = outColor(applyFog(col, vWorld), uId);
 }

@@ -167,13 +167,12 @@ export function createWorld(base) {
       const night = field.uniforms.uNight.value;
       field.uniforms.uWalker.value.set(pose.px, pose.pz, 0.72 * (1 - 0.35 * night), len);
       field.uniforms.uWalker2.value.set(Math.max(0, pose.py - ground), 0.37, 0, 0);
-      const fx = -Math.sin(pose.yaw);
-      const fz = -Math.cos(pose.yaw);
       const glow = 0.35 + 0.65 * Math.min(1, r.carry / CFG.carryMax);
-      field.uniforms.uHeroLamp.value.set(pose.px - fz * 0.28, pose.py + 0.95, pose.pz + fx * 0.28, glow * 1.8);
       streamer.update(pose.px, pose.pz, dt);
       sky.update(dt, cam);
       hero.update(dt, { pose, runner: r, state: game.state, ground, field });
+      // the pool of light on the road is the lantern's own: it hangs from the cloak, so it swings as he runs
+      field.uniforms.uHeroLamp.value.set(hero.lampWorld.x, hero.lampWorld.y, hero.lampWorld.z, glow * 1.8);
       for (const m of modules) if (m.frame) m.frame(dt, { pose, runner: r, ground });
     },
     render(overlays) {

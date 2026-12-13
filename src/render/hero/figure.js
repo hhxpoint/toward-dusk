@@ -3,7 +3,7 @@
 // Dimensions from healing's starter-man skeleton and costume (reference notes, character-and-frame.md §10, §14.2);
 // the hat is healing's exact lathe — after healing / painted-valley (Patch, MIT).
 
-import { Builder, rings, ellipsoid, capsule, lathe, surface } from './geometry.js';
+import { Builder, rings, ellipsoid, capsule, surface } from './geometry.js';
 import { PARTS } from './palette.js';
 
 // the joints (indices into the joint uniform)
@@ -80,6 +80,20 @@ export function buildFigure(THREE) {
     S.set(s, s, s);
     return M.compose(V, Q, S);
   };
+  // parts that are only a bump on a bigger form (an ear, a nose): their outline hull is drawn inside them, so the
+  // forward tier does not ring them with ink (the id pass of tier A leaves them alone too)
+  const inward = (p, n, o) => {
+    o[0] = -n[0];
+    o[1] = -n[1];
+    o[2] = -n[2];
+  };
+  // a mark on the face (a brow, the mouth): its hull is pushed straight back into the head, so the forward tier
+  // draws no line round it (a lens this thin would be turned inside out by the inward push, and show its back)
+  const sunk = (p, n, o) => {
+    o[0] = 0;
+    o[1] = 0;
+    o[2] = 2;
+  };
 
   // --- the pelvis (trousers) and the torso (shirt)
   B.add(
@@ -115,15 +129,65 @@ export function buildFigure(THREE) {
     J.CHEST,
     PARTS.SHIRT,
   );
+  // the shirt's collar, standing at the neck
+  B.add(
+    rings(
+      [
+        [0.452, 0.125, 0.098],
+        [0.47, 0.108, 0.088],
+        [0.5, 0.082, 0.074],
+        [0.535, 0.066, 0.064],
+        [0.54, 0.05, 0.05],
+      ],
+      12,
+    ),
+    J.CHEST,
+    PARTS.SHIRT,
+  );
+  // the belt at his waist and its brass buckle (the cloak covers its back and its sides)
+  B.add(
+    rings(
+      [
+        [-0.074, 0.145, 0.105],
+        [-0.068, 0.17, 0.127],
+        [-0.022, 0.172, 0.128],
+        [-0.016, 0.15, 0.11],
+      ],
+      12,
+    ),
+    J.CHEST,
+    PARTS.BELT,
+  );
+  B.add(ellipsoid(0.024, 0.022, 0.01, 8, 4, 0, -0.045, -0.128), J.CHEST, PARTS.BRASS);
+  // the cloak's clasp: a brass disc where each end of the collar sits on his shoulders, and the chain between them
+  for (const side of [-1, 1]) {
+    B.add(ellipsoid(0.024, 0.024, 0.012, 8, 5, side * 0.118, 0.452, -0.094), J.CHEST, PARTS.BRASS);
+  }
+  B.add(
+    surface(5, 12, (u, v, out) => {
+      const a = u * Math.PI * 2;
+      const s = (v - 0.5) * 2;
+      const bow = 1 - s * s;
+      out[0] = s * 0.118;
+      out[1] = 0.452 - 0.02 * bow + Math.cos(a) * 0.005;
+      out[2] = -0.094 - 0.04 * bow + Math.sin(a) * 0.005;
+    }),
+    J.CHEST,
+    PARTS.BRASS,
+  );
 
   // --- neck, head, face, hair
   B.add(capsule(0.12, 0.048, 0.046, 8, 1), J.HEAD, PARTS.SKIN, { m: place(0, 0.1, 0.004) });
   B.add(ellipsoid(0.085, 0.115, 0.098, 12, 8, 0, 0.155, -0.008), J.HEAD, PARTS.SKIN);
   for (const side of [-1, 1]) {
-    B.add(ellipsoid(0.0105, 0.017, 0.007, 6, 4, side * 0.032, 0.168, -0.098), J.HEAD, PARTS.EYES);
-    B.add(ellipsoid(0.013, 0.025, 0.017, 6, 4, side * 0.084, 0.152, 0.004), J.HEAD, PARTS.SKIN);
+    B.add(ellipsoid(0.0105, 0.017, 0.007, 6, 4, side * 0.032, 0.168, -0.098), J.HEAD, PARTS.EYES, { outFn: inward });
+    B.add(ellipsoid(0.013, 0.025, 0.017, 6, 4, side * 0.084, 0.152, 0.004), J.HEAD, PARTS.SKIN, { outFn: inward });
+    // a brow each, the outer end a little lower
+    B.add(ellipsoid(0.013, 0.0034, 0.005, 6, 4), J.HEAD, PARTS.HAIR, { m: place(side * 0.03, 0.196, -0.0935, 0, side * -0.43, side * -0.12), outFn: sunk });
   }
-  B.add(ellipsoid(0.012, 0.016, 0.014, 6, 4, 0, 0.142, -0.107), J.HEAD, PARTS.SKIN);
+  B.add(ellipsoid(0.012, 0.016, 0.014, 6, 4, 0, 0.142, -0.107), J.HEAD, PARTS.SKIN, { outFn: inward });
+  // the mouth: a short warm line
+  B.add(ellipsoid(0.016, 0.004, 0.006, 8, 4, 0, 0.118, -0.0985), J.HEAD, PARTS.MOUTH, { outFn: sunk });
   // hair: a cap over the crown that comes down to the nape at the back and to the brow at the front
   B.add(
     surface(
@@ -150,8 +214,22 @@ export function buildFigure(THREE) {
     [J.ARM_L, J.FORE_L, J.HAND_L, -1],
     [J.ARM_R, J.FORE_R, J.HAND_R, 1],
   ]) {
-    B.add(capsule(0.264, 0.052, 0.044, 8, 2), arm, PARTS.SHIRT);
-    B.add(capsule(0.25, 0.044, 0.036, 8, 2), fore, PARTS.SHIRT);
+    B.add(capsule(0.264, 0.052, 0.044, 12, 2), arm, PARTS.SHIRT);
+    B.add(capsule(0.25, 0.044, 0.036, 12, 2), fore, PARTS.SHIRT);
+    // the cuff of the sleeve, turned back at the wrist
+    B.add(
+      rings(
+        [
+          [-0.19, 0.038, 0.038],
+          [-0.196, 0.05, 0.05],
+          [-0.238, 0.047, 0.047],
+          [-0.244, 0.034, 0.034],
+        ],
+        12,
+      ),
+      fore,
+      PARTS.BAND,
+    );
     B.add(ellipsoid(0.033, 0.058, 0.026, 8, 6, 0, -0.06, -0.004), hand, PARTS.SKIN);
     B.add(ellipsoid(0.013, 0.03, 0.013, 6, 4, side * -0.026, -0.035, -0.022), hand, PARTS.SKIN, { m: place(0, 0, 0, 0, 0, side * 0.4) });
   }
@@ -161,9 +239,9 @@ export function buildFigure(THREE) {
     [J.THIGH_L, J.SHIN_L, J.FOOT_L],
     [J.THIGH_R, J.SHIN_R, J.FOOT_R],
   ]) {
-    B.add(capsule(0.454, 0.084, 0.06, 8, 2), thigh, PARTS.TROUSERS);
-    B.add(capsule(0.33, 0.058, 0.047, 8, 2), shin, PARTS.TROUSERS);
-    // the boot's shaft, to just below the calf
+    B.add(capsule(0.454, 0.084, 0.06, 12, 2), thigh, PARTS.TROUSERS);
+    B.add(capsule(0.33, 0.058, 0.047, 12, 2), shin, PARTS.TROUSERS);
+    // the boot's shaft, to just below the calf, with its cuff folded over the top
     B.add(
       rings(
         [
@@ -173,10 +251,23 @@ export function buildFigure(THREE) {
           [-0.02, 0.054, 0.06],
           [-0.03, 0, 0],
         ],
-        8,
+        12,
       ),
       foot,
       PARTS.BOOTS,
+    );
+    B.add(
+      rings(
+        [
+          [0.165, 0.02, 0.02],
+          [0.168, 0.068, 0.072],
+          [0.128, 0.068, 0.072],
+          [0.122, 0.05, 0.054],
+        ],
+        12,
+      ),
+      foot,
+      PARTS.LEATHER,
     );
     // the foot, built along +Y and laid forward (-Z), sole flat at the ground
     B.add(
@@ -190,26 +281,84 @@ export function buildFigure(THREE) {
           [0.185, 0.04, 0.032, 0, -0.01],
           [0.205, 0, 0, 0, -0.012],
         ],
-        8,
+        12,
       ),
       foot,
       PARTS.BOOTS,
       { m: place(0, -0.048, -0.01, -Math.PI / 2, 0, 0) },
     );
+    // the sole: a dark slab a little wider than the upper, so its rim shows all round the foot
+    B.add(
+      rings(
+        [
+          [-0.088, 0, 0, 0, -0.046],
+          [-0.08, 0.062, 0.02, 0, -0.046],
+          [0.19, 0.06, 0.02, 0, -0.046],
+          [0.208, 0, 0, 0, -0.046],
+        ],
+        12,
+      ),
+      foot,
+      PARTS.SOLE,
+      { m: place(0, -0.048, -0.01, -Math.PI / 2, 0, 0) },
+    );
   }
 
-  // --- the hat (a sheet: both faces painted by their own normal); the brim's rim draws its line outward
-  B.add(lathe(HAT_PROFILE, 28), J.HAT, PARTS.HAT, {
+  // --- the hat (a sheet: both faces painted by their own normal); the brim's rim draws its line outward. The
+  // brim is hand-woven rather than turned: it lifts and dips three times round, and its edge is a little scalloped
+  const hat = surface(
+    28,
+    HAT_PROFILE.length - 1,
+    (u, v, out) => {
+      const p = HAT_PROFILE[Math.round(v * (HAT_PROFILE.length - 1))];
+      const a = u * Math.PI * 2;
+      const k = Math.max(0, (p[0] - 0.125) / 0.245); // 0 at the crown .. 1 at the edge
+      const r = p[0] * (1 + k * 0.03 * Math.sin(a * 7 + 0.4));
+      out[0] = r * Math.sin(a);
+      out[1] = p[1] + k * k * (0.02 * Math.sin(a * 3 + 0.7) + 0.011 * Math.sin(a * 5 - 1.1));
+      out[2] = r * Math.cos(a);
+    },
+    { orient: true },
+  );
+  B.add(hat, J.HAT, PARTS.HAT, {
     sheet: 1,
     outFn: (p, n, o) => {
       const r = Math.hypot(p[0], p[2]);
-      if (r > 0.36) {
+      if (r > 0.3) {
         o[0] = n[0] * 0.3 + (p[0] / r) * 1.0;
         o[1] = n[1] * 0.3;
         o[2] = n[2] * 0.3 + (p[2] / r) * 1.0;
       }
     },
   });
+  // the ribbon round the crown, and a feather tucked into it at the back
+  B.add(
+    rings(
+      [
+        [0.004, 0.116, 0.116],
+        [0.01, 0.133, 0.133],
+        [0.048, 0.129, 0.129],
+        [0.056, 0.112, 0.112],
+      ],
+      28,
+    ),
+    J.HAT,
+    PARTS.BAND,
+  );
+  // a feather tucked into the ribbon at the back: a thin closed vane, so the ink line draws round it
+  const feather = surface(
+    8,
+    7,
+    (u, v, out) => {
+      const a = u * Math.PI * 2;
+      const w = 0.027 * Math.sin(Math.pow(v, 0.75) * Math.PI) * (0.7 + 0.3 * v);
+      out[0] = Math.cos(a) * w + 0.035 * v * v;
+      out[1] = v * 0.22;
+      out[2] = Math.sin(a) * 0.0045;
+    },
+    { orient: true },
+  );
+  B.add(feather, J.HAT, PARTS.FEATHER, { m: place(-0.072, 0.028, 0.1, 0.3, 0, 0.5) });
 
   // --- the little glass lantern at his right hip (hangs from its hook down -Y)
   const LS = 1.2;

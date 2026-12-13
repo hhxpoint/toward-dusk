@@ -50,6 +50,8 @@ uniform vec4 uWalker2;       // hero height above ground, brim radius, -, -
 uniform vec4 uHeroLamp;      // the lantern at his hip: world x, y, z, strength (it lights the road at night)
 uniform vec4 uLamps[4];      // the nearest lit roadside lanterns: x, y, z, strength
 uniform float uCloudShade;   // how much a cloud's shadow darkens the land (0..1)
+uniform vec4 uHat;          // the wanderer's hat brim as a disc: centre xyz, radius (0 when he is bare-headed)
+uniform vec3 uHatN;         // its up
 uniform sampler2D tNoise;    // 256x256 RGBA tiling value-noise fbm (one octave band per channel)
 
 const float TAU = 6.28318531;
@@ -99,21 +101,36 @@ float openAt(vec2 xz) {
   return 1.0 - uCloudShade * smoothstep(0.47, 0.6, c);
 }
 
-// The hero's shadow: a body's width lying away from the sun, a clean painted edge, and the hat's brim as a disc
-// at its end. It shrinks and fades while he is in the air.
+// The hero's shadow: his shape lying away from the sun (legs, then the bell of the cloak, then the shoulders) with
+// the hat's brim as a disc at its end, a clean painted edge, and a little less weight toward the tip. It shrinks
+// and fades while he is in the air.
 float walkerShade(vec2 xz) {
   if (uWalker.w <= 0.0) return 1.0;
   float h = uWalker2.x;
   vec2 d = xz - uWalker.xy;
   vec2 away = -normalize(uSunDir.xz + vec2(1e-5));
   float along = clamp(dot(d, away), 0.0, uWalker.w);
+  float s = along / uWalker.w; // 0 at his feet .. 1 at his hat
   float r = length(d - away * along);
   float grow = 1.0 + 0.25 * h;
-  float wide = mix(0.34, 0.2, along / uWalker.w) * grow;
-  float body = 1.0 - smoothstep(wide, wide + 0.1 * grow, r);
+  float wide = mix(0.14, 0.4, smoothstep(0.16, 0.4, s));
+  wide = mix(wide, 0.22, smoothstep(0.8, 0.96, s)) * grow;
+  float body = 1.0 - smoothstep(wide, wide + 0.12 * grow, r);
   float hat = 1.0 - smoothstep(uWalker2.y - 0.05, uWalker2.y + 0.05, length(d - away * uWalker.w * 1.03));
-  float dark = uWalker.z * (1.0 - 0.55 * smoothstep(0.0, 2.6, h));
+  float dark = uWalker.z * (1.0 - 0.55 * smoothstep(0.0, 2.6, h)) * mix(1.0, 0.72, s);
   return 1.0 - dark * max(body, hat);
+}
+
+// The brim's shadow, for the wanderer's own materials: does the way from this point to the sun pass through the
+// brim's disc? With the sun high his face, neck and shoulders sit in it; as it sinks the shadow slides off him.
+float brimShade(vec3 p) {
+  if (uHat.w <= 0.0) return 0.0;
+  float dn = dot(uSunDir, uHatN);
+  if (dn < 0.06) return 0.0;
+  float t = dot(uHat.xyz - p, uHatN) / dn;
+  if (t <= 0.0) return 0.0;
+  float r = length(p + uSunDir * t - uHat.xyz);
+  return 1.0 - smoothstep(uHat.w - 0.03, uHat.w + 0.03, r);
 }
 
 float cloudAt(vec2 xz, vec2 wxzp) { return openAt(wxzp) * walkerShade(xz); }
@@ -147,15 +164,19 @@ vec3 applyFog(vec3 c, vec3 world) {
   return mix(c, fogColorAt(d / max(dist, 1e-3)), clamp(f, 0.0, 1.0));
 }
 
+// Moonlight is not a spotlight: at night a paint keeps its hue and loses its chroma, and everything sits a little
+// lower so the road and the lamps stay the brightest things on screen.
+vec3 nightPaint(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 night = mix(vec3(l), vec3(0.55, 0.66, 1.0) * l * 1.15, 0.62);
+  return mix(c, night, uNight * 0.72) * (1.0 - 0.18 * uNight);
+}
+
 // The meadow as it is painted: three greens chosen by tone (healing).
 vec3 meadowGreen(float tone) {
   vec3 c = mix(vec3(0.05, 0.25, 0.07), vec3(0.15, 0.46, 0.085), smoothstep(0.2, 0.5, tone));
   c = mix(c, vec3(0.3, 0.57, 0.12), smoothstep(0.56, 0.9, tone));
-  // moonlight is not a spotlight: at night the meadow keeps its hue and loses its chroma, and the whole field
-  // sits a little lower so the road and the lamps stay the brightest things on screen
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  vec3 night = mix(vec3(l), vec3(0.55, 0.66, 1.0) * l * 1.15, 0.62);
-  return mix(c, night, uNight * 0.72) * (1.0 - 0.18 * uNight);
+  return nightPaint(c);
 }
 
 // The light a green gets: near-neutral sun, and a painter's blue in the shade (healing). At night the moon's
@@ -189,6 +210,17 @@ vec3 celPaint(vec3 litPaint, vec3 shadePaint, vec3 N, float open) {
 
 // The shade paint a painter would mix for a lit paint (healing's measured rule of thumb).
 vec3 shadeOf(vec3 lit) { return lit * vec3(0.55, 0.5, 0.7); }
+
+// The third tone, added after the lit and the shade: where the form turns away from the eye the sky still
+// reaches it. It is the paint's own hue, a little of the lit colour carried into the shade, so a round thing
+// reads as round even when the whole of it is in shadow. V is the unit vector to the eye.
+vec3 rimPaint(vec3 litPaint, vec3 shadePaint, vec3 N, vec3 V, float k) {
+  float lit = smoothstep(0.0, 0.035, dot(N, uSunDir) + 0.06);
+  float rim = smoothstep(0.5, 0.92, 1.0 - abs(dot(N, V))) * (1.0 - lit * 0.7);
+  float grey = dot(uSkyColor, vec3(0.333));
+  vec3 sky = mix(uSkyColor, vec3(grey), 0.8) * 1.15 + 0.2 * (1.0 - uNight * 0.8);
+  return max(litPaint - shadePaint, 0.0) * sky * rim * k;
+}
 
 // The frame's finish, for tier C where there is no frame pass: vignette is skipped (no screen position here).
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }

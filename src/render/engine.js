@@ -102,7 +102,11 @@ float inkAt(vec2 uv) {
 vec3 painted(vec2 uv) {
   vec4 s0 = texture2D(tScene, uv);
   if (uPaint < 0.5 || s0.a < 0.6) return s0.rgb;
-  float z = linDepth(texture2D(tDepth, uv).r);
+  float dz = texture2D(tDepth, uv).r;
+  // the sky writes no depth: its clouds are baked brushwork already, and the quadrant filter would only soften the
+  // stars (and cost a 25-tap loop on the half of the frame that is sky)
+  if (dz > 0.9999) return s0.rgb;
+  float z = linDepth(dz);
   float rf = (z < 16.0 || z > 140.0) ? 1.0 : min(uPaint, 2.0);
   vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
   vec3 q0 = vec3(0.0), q1 = vec3(0.0), q2 = vec3(0.0), q3 = vec3(0.0);

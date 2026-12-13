@@ -68,12 +68,12 @@ export function windowAt(b, x, y, w, h, o) {
     ],
   );
   // the frame: jambs, head, and a sill that stands out and throws a line of shadow
-  b.paint(trim, K.PLAIN, 0);
+  b.paint(trim, K.PLAIN, lit ? 1 : 0);
   const t = 0.08;
   b.box(x0 - t, y0, 0, x0, y1, 0.09, 16 | 4);
   b.box(x1, y0, 0, x1 + t, y1, 0.09, 16 | 4);
   b.box(x0 - t, y1, 0, x1 + t, y1 + 0.1, 0.1, 16);
-  b.paint(shadeBy(trim, 0.92), K.PLAIN, 0);
+  b.paint(shadeBy(trim, 0.92), K.PLAIN, lit ? 1 : 0);
   b.box(x0 - 0.14, y0 - 0.09, 0, x1 + 0.14, y0, 0.17, 16);
   if (shutter) {
     // open shutters, flat against the wall, boards upright

@@ -851,3 +851,233 @@ export function greatTree(b, x, y, z, seed, o = {}) {
     b.pop();
   }
 }
+
+// ------------------------------------------------------------------------------------------------ trees
+// The trees of the roadside, made as the great tree is: a lathed trunk, a few boughs and a crown of leaf clumps the
+// shader paints in four greens by how each clump stands to the light. A `far` tree keeps the same outline with a
+// third of the geometry (they stand 25 m and more from the road). o: { kind, H (trunk height), R (crown radius) }.
+
+const LEAVES = {
+  broad: [0.56, 0.57, 0.47],
+  pine: [0.36, 0.42, 0.46],
+  poplar: [0.48, 0.52, 0.44],
+  fruit: [0.54, 0.58, 0.42],
+  willow: [0.62, 0.64, 0.4],
+  birch: [0.62, 0.66, 0.4],
+};
+
+/** The crown's shade on the land (vegetation/shade.js): radius, height of its centre, height of the whole. */
+export function treeShadeOf(kind, H, R) {
+  switch (kind) {
+    case 'pine':
+      return { r: R * 0.92, cy: H * 0.6, h: H };
+    case 'poplar':
+      return { r: R, cy: H * 0.62, h: H };
+    case 'fruit':
+      return { r: R, cy: H + R * 0.5, h: H + R * 1.3 };
+    case 'willow':
+      return { r: R * 1.05, cy: H + R * 0.25, h: H + R * 0.9 };
+    case 'birch':
+      return { r: R * 0.95, cy: H + R * 0.3, h: H + R * 1.2 };
+    default:
+      return { r: R * 1.05, cy: H + R * 0.55, h: H + R * 1.5 };
+  }
+}
+
+function leafClumps(b, r, clumps, leaf) {
+  for (const [cx, cy, cz, rr, det] of clumps) {
+    b.seedOf(r()).paint(leaf, K.LEAF, 0);
+    const ph = r() * 10;
+    // lumps of the same size on any crown, whatever its radius
+    const k = 0.1 / Math.max(0.6, rr);
+    b.blob(cx, cy, cz, rr, rr * 0.8, rr, det, (px, py, pz) => 1 + k * Math.sin(px * 3.1 + ph) * Math.sin(pz * 2.7 + py * 3.3));
+  }
+}
+
+function broadTree(b, r, H, R, far, leaf) {
+  const g = 0.13 + R * 0.04;
+  b.paint(C.bark, K.TIMBER, 0);
+  if (far) b.lathe([[g * 1.4, -0.3], [g, H * 0.5], [g * 0.5, H * 0.9]], 5);
+  else {
+    b.lathe([[g * 2.1, -0.35], [g * 1.15, 0.3], [g * 0.95, 1.2], [g * 0.85, H * 0.6], [g * 0.5, H * 0.9]], 7);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + r() * 1.2;
+      b.beam(Math.cos(a) * g * 0.5, 0.35, Math.sin(a) * g * 0.5, Math.cos(a) * g * 2.8, -0.15, Math.sin(a) * g * 2.8, g * 1.0, g * 0.65, false);
+    }
+  }
+  if (!far)
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + r() * 0.9;
+      const len = R * (0.45 + r() * 0.25);
+      const y0 = H * (0.55 + r() * 0.15);
+      b.rod(0, y0, 0, Math.cos(a) * len, y0 + R * (0.3 + r() * 0.2), Math.sin(a) * len, g * 0.6, g * 0.22, 5, 0);
+    }
+  b.ground(-1e4);
+  // the crown in three tiers: the top, the shoulders and a skirt that hangs over the trunk
+  const clumps = [[0, H + R * 0.78, 0, R * 0.76, far ? 1 : R > 2.0 ? 2 : 1]];
+  const shoulders = far ? 3 : 5;
+  for (let i = 0; i < shoulders; i++) {
+    const a = (i / shoulders) * TAU + r() * 0.7;
+    const d = R * (0.5 + r() * 0.12);
+    clumps.push([Math.cos(a) * d, H + R * (0.36 + r() * 0.22), Math.sin(a) * d, R * (0.52 + r() * 0.14), 1]);
+  }
+  if (!far) {
+    const skirt = 4;
+    const a0 = r() * TAU;
+    for (let i = 0; i < skirt; i++) {
+      const a = a0 + (i / skirt) * TAU + r() * 0.5;
+      const d = R * (0.68 + r() * 0.12);
+      clumps.push([Math.cos(a) * d, H + R * (0.02 + r() * 0.16), Math.sin(a) * d, R * (0.4 + r() * 0.12), 1]);
+    }
+  }
+  leafClumps(b, r, clumps, leaf);
+}
+
+function pineTree(b, r, H, R, far, leaf) {
+  const g = 0.16 + R * 0.05;
+  b.paint([0.3, 0.2, 0.14], K.TIMBER, 0);
+  b.lathe(far ? [[g * 1.3, -0.3], [g * 0.6, H * 0.9]] : [[g * 1.7, -0.3], [g, 0.5], [g * 0.8, H * 0.5], [g * 0.3, H * 0.97]], far ? 5 : 7);
+  b.ground(-1e4);
+  const tiers = far ? 4 : 7;
+  const y0 = H * 0.22;
+  const gap = (H - y0) / (tiers - 1);
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    const y = y0 + (H - y0) * t;
+    const rr = R * (1 - 0.74 * t) * (0.92 + r() * 0.16);
+    const ph = r() * TAU;
+    b.seedOf(r()).paint(leaf, K.LEAF, 0);
+    // a whorl of boughs: the rim runs out in points, each whorl reaching up into the one above it
+    b.blob((r() - 0.5) * R * 0.12, y, (r() - 0.5) * R * 0.12, rr, Math.max(rr * 0.42, gap * 0.8), rr, 1, (px, py, pz) => 1 + 0.16 * Math.sin(Math.atan2(pz, px) * 6 + ph));
+  }
+}
+
+function poplarTree(b, r, H, R, far, leaf) {
+  const g = 0.14 + R * 0.05;
+  b.paint(C.bark, K.TIMBER, 0);
+  b.lathe(far ? [[g * 1.2, -0.3], [g * 0.5, H * 0.8]] : [[g * 1.6, -0.3], [g, 0.5], [g * 0.75, H * 0.45], [g * 0.35, H * 0.85]], far ? 5 : 6);
+  b.ground(-1e4);
+  const n = far ? 3 : 5;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const y = H * (0.3 + 0.62 * t);
+    const full = Math.sin(Math.PI * (0.18 + 0.72 * t));
+    const rr = R * (0.55 + 0.5 * full);
+    const ph = r() * 10;
+    b.seedOf(r()).paint(leaf, K.LEAF, 0);
+    b.blob((r() - 0.5) * R * 0.3, y, (r() - 0.5) * R * 0.3, rr, H * (far ? 0.24 : 0.15), rr, 1, (px, py, pz) => 1 + 0.1 * Math.sin(px * 3.1 + ph) * Math.sin(pz * 2.7 + py * 3.3));
+  }
+}
+
+function fruitTree(b, r, H, R, far, leaf) {
+  const g = 0.11 + R * 0.035;
+  b.paint(C.bark, K.TIMBER, 0);
+  b.lathe(far ? [[g * 1.2, -0.3], [g * 0.7, H * 0.9]] : [[g * 1.7, -0.3], [g, 0.3], [g * 0.8, H * 0.9]], far ? 5 : 6);
+  if (!far)
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + r() * 1.2;
+      b.rod(0, H * 0.78, 0, Math.cos(a) * R * 0.55, H + R * 0.2, Math.sin(a) * R * 0.55, g * 0.5, g * 0.22, 4, 0);
+    }
+  b.ground(-1e4);
+  const clumps = [[0, H + R * 0.5, 0, R, 1]];
+  const ring = far ? 2 : 4;
+  for (let i = 0; i < ring; i++) {
+    const a = (i / ring) * TAU + r() * 0.8;
+    clumps.push([Math.cos(a) * R * 0.55, H + R * (0.2 + r() * 0.25), Math.sin(a) * R * 0.55, R * (0.6 + r() * 0.15), 1]);
+  }
+  leafClumps(b, r, clumps, leaf);
+  if (far) return;
+  // the fruit, hanging on the outside of the crown, and a few that have dropped in the grass at its foot
+  const n = 12 + Math.floor(r() * 8);
+  const red = r() < 0.55;
+  b.paint(red ? C.fruitRed : C.fruitGold, K.PLAIN, 0);
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU;
+    const e = r() * 1.1 - 0.25;
+    const d = R * (0.78 + r() * 0.3);
+    const s = 0.09 + r() * 0.035;
+    b.blob(Math.cos(a) * Math.cos(e) * d, H + R * 0.45 + Math.sin(e) * R * 0.55, Math.sin(a) * Math.cos(e) * d, s, s, s, 0);
+  }
+  for (let i = 0, m = 2 + Math.floor(r() * 3); i < m; i++) {
+    const a = r() * TAU;
+    const d = R * (0.5 + r() * 0.55);
+    b.blob(Math.cos(a) * d, 0.06, Math.sin(a) * d, 0.1, 0.09, 0.1, 0);
+  }
+}
+
+function willowTree(b, r, H, R, far, leaf) {
+  const g = 0.2 + R * 0.05;
+  b.paint(C.bark, K.TIMBER, 0);
+  b.lathe(far ? [[g * 1.4, -0.3], [g * 0.7, H * 0.9]] : [[g * 2.1, -0.35], [g * 1.25, 0.3], [g, 1.2], [g * 0.9, H * 0.7], [g * 0.6, H * 0.95]], far ? 5 : 7);
+  const boughs = [];
+  const nb = far ? 0 : 5;
+  for (let i = 0; i < nb; i++) {
+    const a = (i / nb) * TAU + r() * 0.8;
+    const len = R * (0.7 + r() * 0.3);
+    const e = [Math.cos(a) * len, H + R * (0.35 + r() * 0.25), Math.sin(a) * len];
+    b.rod(0, H * 0.75, 0, e[0], e[1], e[2], g * 0.55, g * 0.2, 5, 0);
+    boughs.push(e);
+  }
+  b.ground(-1e4);
+  const clumps = [[0, H + R * 0.45, 0, R * 0.8, 1]];
+  if (far) {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + r();
+      clumps.push([Math.cos(a) * R * 0.7, H + R * 0.05, Math.sin(a) * R * 0.7, R * 0.55, 1]);
+    }
+  } else {
+    for (const e of boughs) clumps.push([e[0], e[1] - R * 0.1, e[2], R * 0.5, 1]);
+    // the hanging curtains: tall thin lobes round the crown, each ending a little above the grass
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + r() * 0.5;
+      const d = R * (0.72 + r() * 0.28);
+      const top = H + R * 0.4;
+      const bottom = Math.max(0.9 + r() * 0.6, top - R * (0.9 + r() * 0.5));
+      const w = 0.3 + r() * 0.12;
+      b.seedOf(r()).paint(leaf, K.LEAF, 0);
+      b.blob(Math.cos(a) * d, (top + bottom) / 2, Math.sin(a) * d, w, (top - bottom) / 2, w, 1);
+    }
+  }
+  leafClumps(b, r, clumps, leaf);
+}
+
+function birchTree(b, r, H, R, far, leaf) {
+  const g = 0.1 + R * 0.03;
+  b.paint([0.86, 0.84, 0.78], K.TIMBER, 0);
+  b.lathe(far ? [[g * 1.2, -0.3], [g * 0.5, H * 0.95]] : [[g * 1.5, -0.3], [g, 0.4], [g * 0.8, H * 0.55], [g * 0.35, H * 0.97]], far ? 5 : 6);
+  if (!far)
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + r() * 0.9;
+      const y0 = H * (0.5 + r() * 0.2);
+      b.rod(0, y0, 0, Math.cos(a) * R * 0.6, y0 + R * 0.55, Math.sin(a) * R * 0.6, g * 0.45, g * 0.16, 4, 0);
+    }
+  b.ground(-1e4);
+  // a loose, airy oval: small clumps on a spiral up the white trunk, the last one at its tip
+  const n = far ? 4 : 7;
+  const clumps = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const a = i * 2.39996 + r() * 0.5;
+    const d = i === n - 1 ? 0 : R * (0.58 - 0.32 * t) * (0.7 + r() * 0.5);
+    clumps.push([Math.cos(a) * d, H * (0.6 + 0.42 * t) + R * 0.25, Math.sin(a) * d, R * (0.52 - 0.14 * t) * (0.85 + r() * 0.3), 1]);
+  }
+  leafClumps(b, r, clumps, leaf);
+}
+
+/** A tree at (x, y, z): kind broad | pine | poplar | fruit | willow | birch. o: { kind, H, R, far } */
+export function tree(b, x, y, z, seed, o = {}) {
+  const kind = o.kind || 'broad';
+  const far = !!o.far;
+  const H = o.H ?? 3;
+  const R = o.R ?? 2.4;
+  const r = rng(Math.floor(seed * 1e6) + 91);
+  const leaf = LEAVES[kind] || C.leaf;
+  b.place(x, y, z, r() * TAU).seedOf(seed).ground(y).still();
+  if (kind === 'pine') pineTree(b, r, H, R, far, leaf);
+  else if (kind === 'poplar') poplarTree(b, r, H, R, far, leaf);
+  else if (kind === 'fruit') fruitTree(b, r, H, R, far, leaf);
+  else if (kind === 'willow') willowTree(b, r, H, R, far, leaf);
+  else if (kind === 'birch') birchTree(b, r, H, R, far, leaf);
+  else broadTree(b, r, H, R, far, leaf);
+}

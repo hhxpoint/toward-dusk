@@ -3,6 +3,7 @@
 
 import { getShade } from './shade.js';
 import { createGrass } from './grass.js';
+import { createCrops } from './crops.js';
 
 export function createVegetation(ctx) {
   const shade = getShade(ctx);
@@ -16,6 +17,7 @@ export function createVegetation(ctx) {
     }
   };
   add('grass', () => createGrass(ctx, shade));
+  add('crops', () => createCrops(ctx, shade));
   // the shade map keeps itself up to date (time-sliced) and starts fresh with a new world
   mods.push({
     name: 'shade',
