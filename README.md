@@ -66,7 +66,7 @@ URL 参数：`seed`、`hour`（强制天色）、`autoplay=1`（机器代跑）�
 
 <a href="assets/project-composition.svg"><img src="assets/project-composition.svg" alt="File type composition of hhxpoint/toward-dusk" width="100%"></a>
 
-<sub>100 files by type · snapshot 2026-12-02</sub>
+<sub>108 files by type · snapshot 2026-12-14</sub>
 <!-- project-chart:end -->
 
 ## 许可
